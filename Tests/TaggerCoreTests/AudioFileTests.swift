@@ -1,0 +1,55 @@
+import Foundation
+import Testing
+@testable import TaggerCore
+
+private let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+private func fixtureNames() -> [String] { ["silence.wav", "silence.aiff", "silence.flac", "silence.m4a", "silence.mp3"] }
+
+private func tempCopy(of name: String) throws -> URL {
+    let src = try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: nil))
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dst = dir.appendingPathComponent(name)
+    try FileManager.default.copyItem(at: src, to: dst)
+    return dst
+}
+
+@Suite struct AudioFileTests {
+    @Test(arguments: fixtureNames())
+    func roundTripAllFormats(name: String) throws {
+        let url = try tempCopy(of: name)
+        let png = try #require(Data(base64Encoded: pngBase64))
+        let tags = TrackTags(title: "T", artist: "A", label: "L", genre: "Tech House",
+                             bpm: "124", key: "A min", isrc: "GBABC2400001", cover: png)
+        try AudioFile(url: url).write(tags, fields: Set(TagField.allCases))
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.title == "T")
+        #expect(back.artist == "A")
+        #expect(back.label == "L")
+        #expect(back.genre == "Tech House")
+        #expect(back.bpm == "124")
+        #expect(back.key == "A min")
+        #expect(back.isrc == "GBABC2400001")
+        #expect(back.cover != nil)
+        #expect(try AudioFile(url: url).coverPixelSize() == 1)
+    }
+
+    @Test(arguments: fixtureNames())
+    func untouchedFieldsSurvive(name: String) throws {
+        let url = try tempCopy(of: name)
+        try AudioFile(url: url).write(TrackTags(title: "Old", album: "Keep"), fields: [.title, .album])
+        try AudioFile(url: url).write(TrackTags(title: "New"), fields: [.title])
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.title == "New")
+        #expect(back.album == "Keep")
+    }
+
+    @Test func readOnlyFileThrows() throws {
+        let url = try tempCopy(of: "silence.mp3")
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+        #expect(throws: AudioFileError.self) {
+            try AudioFile(url: url).write(TrackTags(title: "X"), fields: [.title])
+        }
+    }
+}
