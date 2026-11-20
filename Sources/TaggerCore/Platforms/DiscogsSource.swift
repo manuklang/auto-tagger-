@@ -11,16 +11,27 @@ public struct DiscogsSource: PlatformSource {
 
     init(http: HTTPClient) { self.http = http }
 
+    /// Searches releases, then expands the top 3 into one candidate per tracklist entry.
     public func search(_ q: TrackQuery) async throws -> [TrackCandidate] {
         var items: [(String, String)] = [("type", "release"), ("track", PlatformSupport.searchTitle(q)), ("per_page", "25")]
         if let a = PlatformSupport.searchArtist(q) { items.append(("artist", a)) }
         let url = PlatformSupport.url("https://api.discogs.com/database/search", items)
-        return try Self.parseSearch(try await http.data(URLRequest(url: url)))
-    }
+        let releases = try Self.parseSearch(try await http.data(URLRequest(url: url))).prefix(3)
 
-    public func complete(_ c: TrackCandidate) async throws -> TrackCandidate {
-        let url = URL(string: "https://api.discogs.com/releases/\(c.id)")!
-        return try Self.parseDetail(try await http.data(URLRequest(url: url)), into: c)
+        var out: [TrackCandidate] = []
+        var lastError: Error?
+        for r in releases {
+            do {
+                let data = try await http.data(URLRequest(url: URL(string: "https://api.discogs.com/releases/\(r.id)")!))
+                out += try Self.candidates(fromRelease: data)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error   // one bad release must not hide the others
+            }
+        }
+        if out.isEmpty, let lastError { throw lastError }
+        return out
     }
 
     // MARK: Parsing
@@ -66,6 +77,7 @@ public struct DiscogsSource: PlatformSource {
     }
 
     private struct Release: Decodable {
+        let id: Int?
         let released: String?
         let uri: String?
         let labels: [Label]?
@@ -75,7 +87,7 @@ public struct DiscogsSource: PlatformSource {
         let images: [Image]?
         let artists: [ArtistName]?
         struct Label: Decodable { let name: String; let catno: String? }
-        struct Track: Decodable { let position: String?; let title: String; let duration: String?; let artists: [ArtistName]? }
+        struct Track: Decodable { let type_: String?; let position: String?; let title: String; let duration: String?; let artists: [ArtistName]? }
         struct Image: Decodable { let type: String?; let uri: String? }
         struct ArtistName: Decodable { let name: String }
     }
@@ -113,6 +125,37 @@ public struct DiscogsSource: PlatformSource {
         if !trackArtists.isEmpty { c.artists = trackArtists; c.tags.artist = PlatformSupport.joinArtists(trackArtists) }
         else if !releaseArtists.isEmpty { c.tags.artist = PlatformSupport.joinArtists(releaseArtists) }
         return c
+    }
+
+    /// One candidate per real track of a `/releases/{id}` response, carrying the release-level metadata.
+    public static func candidates(fromRelease data: Data) throws -> [TrackCandidate] {
+        let r = try PlatformSupport.decode(Release.self, from: data)
+        let releaseArtists = (r.artists ?? []).map { PlatformSupport.discogsName($0.name) }.filter { !$0.isEmpty }
+        let image = r.images?.first { $0.type == "primary" } ?? r.images?.first
+        let cover = image?.uri.flatMap(URL.init(string:))
+        let page = PlatformSupport.nonEmpty(r.uri)
+        let tracks = (r.tracklist ?? []).filter { ($0.type_ ?? "track") == "track" && !$0.title.isEmpty }
+
+        return tracks.enumerated().map { i, t in
+            let trackArtists = (t.artists ?? []).map { PlatformSupport.discogsName($0.name) }.filter { !$0.isEmpty }
+            let artists = trackArtists.isEmpty ? releaseArtists : trackArtists
+            var tags = TrackTags()
+            tags.title = t.title
+            tags.artist = PlatformSupport.joinArtists(artists)
+            if let l = r.labels?.first {
+                tags.label = PlatformSupport.nonEmpty(PlatformSupport.discogsName(l.name))
+                tags.catalogNumber = PlatformSupport.nonEmpty(l.catno)
+            }
+            tags.genre = PlatformSupport.nonEmpty(r.genres?.joined(separator: ", "))
+            tags.style = PlatformSupport.nonEmpty(r.styles?.joined(separator: ", "))
+            tags.releaseDate = PlatformSupport.date(r.released)
+            tags.trackNumber = PlatformSupport.nonEmpty(t.position)
+            tags.url = page
+            return TrackCandidate(
+                platform: .discogs, id: "\(r.id.map(String.init) ?? "release")#\(i + 1)", tags: tags,
+                title: t.title, mix: nil, artists: artists, duration: t.duration.flatMap(parseDuration),
+                coverURL: cover, detailURL: page.flatMap(URL.init(string:)))
+        }
     }
 
     /// "4:08" or "1:02:03" -> seconds.

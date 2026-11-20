@@ -18,13 +18,52 @@ private func fixture(_ name: String) throws -> Data {
         #expect(c.artists == ["FISHER"])
         #expect(c.duration == 249.773)
         #expect(c.tags.isrc == "USUG12103378")
-        #expect(c.tags.album == "He’s All That: Music From the Netflix Film")
         #expect(c.tags.releaseDate == "2018-12-21")
-        #expect(c.coverURL?.absoluteString == "https://coverartarchive.org/release/cfc2a5c6-8869-4ec7-9483-de26e0558072/front-500")
-        #expect(MusicBrainzSource.releaseID(from: c.coverURL) == "cfc2a5c6-8869-4ec7-9483-de26e0558072")
         #expect(cands[0].duration == nil)
         #expect(cands[0].tags.isrc == nil)
         #expect(cands[1].tags.releaseDate == "2019-01")
+        // Real fixture: two Official soundtrack albums and one Compilation (excluded); the dated album wins.
+        #expect(c.tags.album == "He’s All That: Music From the Netflix Film")
+        #expect(c.detailURL?.absoluteString == "https://musicbrainz.org/release/1eb288ff-9546-4577-9d0a-e9eb01c4d416")
+        #expect(c.coverURL?.absoluteString == "https://coverartarchive.org/release/1eb288ff-9546-4577-9d0a-e9eb01c4d416/front-500")
+    }
+
+    private func mbRecording(releases: String) -> Data {
+        Data(#"{"recordings":[{"id":"rec","title":"T","artist-credit":[{"name":"A"}],"releases":[\#(releases)]}]}"#.utf8)
+    }
+    private func mbRelease(_ id: String, status: String = "Official", type: String, secondary: [String] = [], date: String? = nil) -> String {
+        let sec = secondary.map { "\"\($0)\"" }.joined(separator: ",")
+        let d = date.map { ",\"date\":\"\($0)\"" } ?? ""
+        return #"{"id":"\#(id)","title":"Title \#(id)","status":"\#(status)","release-group":{"primary-type":"\#(type)","secondary-types":[\#(sec)]}\#(d)}"#
+    }
+
+    @Test func musicBrainzPrefersOfficialSingleOverFirstListedCompilation() throws {
+        let data = mbRecording(releases: [
+            mbRelease("comp", type: "Album", secondary: ["Compilation"], date: "2018-01-01"),
+            mbRelease("djmix", type: "Album", secondary: ["DJ-mix"], date: "2017-01-01"),
+            mbRelease("bootleg", status: "Bootleg", type: "Single", date: "2015-01-01"),
+            mbRelease("album", type: "Album", date: "2018-08-01"),
+            mbRelease("ep", type: "EP", date: "2018-02-01"),
+            mbRelease("single-late", type: "Single", date: "2018-09-01"),
+            mbRelease("single-early", type: "Single", date: "2018-07-13"),
+        ].joined(separator: ","))
+        let c = try #require(MusicBrainzSource.parseSearch(data).first)
+        #expect(c.tags.album == "Title single-early")
+        #expect(c.coverURL?.absoluteString == "https://coverartarchive.org/release/single-early/front-500")
+        #expect(c.detailURL?.absoluteString == "https://musicbrainz.org/release/single-early")
+        #expect(MusicBrainzSource.releaseID(from: c.detailURL) == "single-early")
+    }
+
+    @Test func musicBrainzFallsBackEpThenAlbum() throws {
+        let c1 = try #require(MusicBrainzSource.parseSearch(mbRecording(releases: [
+            mbRelease("album", type: "Album", date: "2018-01-01"), mbRelease("ep", type: "EP", date: "2019-01-01"),
+        ].joined(separator: ","))).first)
+        #expect(MusicBrainzSource.releaseID(from: c1.detailURL) == "ep")
+        let c2 = try #require(MusicBrainzSource.parseSearch(mbRecording(releases: [
+            mbRelease("comp", type: "Album", secondary: ["Compilation"]),
+        ].joined(separator: ","))).first)
+        #expect(MusicBrainzSource.releaseID(from: c2.detailURL) == nil)
+        #expect(c2.coverURL == nil)
     }
 
     @Test func musicBrainzMultiArtistCredit() throws {
@@ -148,6 +187,73 @@ private func fixture(_ name: String) throws -> Data {
         #expect(c.duration == nil)
         #expect(c.tags.trackNumber == nil)
         #expect(c.tags.label == "Catch & Release")
+    }
+
+    @Test func discogsCandidatesFromReleaseAreTrackLevel() throws {
+        let cands = try DiscogsSource.candidates(fromRelease: fixture("discogs-release"))
+        #expect(cands.count == 2)
+        #expect(cands[0].title == "Losing It")
+        #expect(cands[0].duration == 248)
+        #expect(cands[0].tags.trackNumber == "1")
+        #expect(cands[0].artists == ["Fisher"])
+        let dub = cands[1]
+        #expect(dub.title == "Losing It (Dub Mix)")
+        #expect(dub.tags.title == "Losing It (Dub Mix)")
+        #expect(dub.duration == 302)
+        #expect(dub.tags.trackNumber == "2")
+        #expect(dub.artists == ["Fisher", "Some Remixer"])
+        #expect(dub.id != cands[0].id)
+        for c in cands {
+            #expect(c.platform == .discogs)
+            #expect(c.tags.label == "Catch & Release")
+            #expect(c.tags.catalogNumber == "CAR001")
+            #expect(c.tags.genre == "Electronic")
+            #expect(c.tags.style == "Tech House")
+            #expect(c.tags.releaseDate == "2018-07-13")
+            #expect(c.coverURL?.absoluteString == "https://i.discogs.com/primary-12345678.jpeg")
+        }
+    }
+
+    @Test func discogsCandidatesSkipHeadings() throws {
+        let json = #"{"id":1,"artists":[{"name":"X"}],"tracklist":[{"position":"","type_":"heading","title":"Side A"},{"position":"A1","type_":"track","title":"One","duration":""}]}"#
+        let cands = try DiscogsSource.candidates(fromRelease: Data(json.utf8))
+        #expect(cands.map(\.title) == ["One"])
+        #expect(cands[0].artists == ["X"])
+        #expect(cands[0].duration == nil)
+    }
+
+    // MARK: Deezer fallback
+
+    private actor Counter {
+        var urls: [String] = []
+        func add(_ u: String) { urls.append(u) }
+    }
+    private func deezerSource(_ counter: Counter, first: Data, second: Data) -> DeezerSource {
+        let client = HTTPClient(limiter: RateLimiter(minInterval: .zero), headers: [:], transport: { req in
+            await counter.add(req.url!.absoluteString)
+            let n = await counter.urls.count
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (n == 1 ? first : second, resp)
+        }, sleeper: { _ in })
+        return DeezerSource(http: client)
+    }
+
+    @Test func deezerFallsBackToFreeTextOnlyWhenFieldedIsEmpty() async throws {
+        let full = try fixture("deezer-search")
+        let empty = Data(#"{"data":[],"total":0}"#.utf8)
+        let q = TrackQuery(artist: "Fisher", title: "Losing It", duration: nil)
+
+        let c1 = Counter()
+        let r1 = try await deezerSource(c1, first: empty, second: full).search(q)
+        #expect(!r1.isEmpty)
+        let u1 = await c1.urls
+        #expect(u1.count == 2)
+        #expect(u1[0].contains("artist%3A") && u1[1].contains("q=fisher%20losing%20it"))
+
+        let c2 = Counter()
+        let r2 = try await deezerSource(c2, first: full, second: empty).search(q)
+        #expect(!r2.isEmpty)
+        #expect(await c2.urls.count == 1)
     }
 
     // MARK: Spotify

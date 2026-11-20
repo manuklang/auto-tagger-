@@ -155,3 +155,14 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
         #expect(m.best(q, in: [cand("Tracks of", artists: [])]) == nil)
     }
 }
+
+@Suite struct MixedKeywordTests {
+    @Test func mixedIsAnExplicitMix() {
+        #expect(Normalize.mix("Losing It (Mixed)") == "mixed")
+        let q = TrackQuery(artist: "Artist", title: "Losing It", duration: nil)
+        let m = Matcher(threshold: 0.85)
+        #expect(m.score(q, cand("Losing It (Mixed)")) < 0.85)
+        #expect(m.score(q, cand("Losing It")) >= 0.85)
+        #expect(m.best(q, in: [cand("Losing It (Mixed)")]) == nil)
+    }
+}

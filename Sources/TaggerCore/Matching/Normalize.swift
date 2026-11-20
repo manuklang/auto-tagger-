@@ -3,7 +3,7 @@ import Foundation
 public enum Normalize {
     private static let mixWords: Set<String> = [
         "mix", "edit", "remix", "dub", "version", "rework", "instrumental", "acapella", "cappella",
-        "live", "vip", "bootleg", "remaster", "club", "radio", "extended",
+        "live", "vip", "bootleg", "remaster", "club", "radio", "extended", "mixed",
     ]
     private static let featPattern = "(feat|ft|featuring)"
 
