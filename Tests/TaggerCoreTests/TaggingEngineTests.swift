@@ -131,7 +131,7 @@ private func png(side: Int) throws -> Data {
     @Test func garbageFileFailsAndRunContinues() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let garbage = dir.appendingPathComponent("garbage.flac")
+        let garbage = dir.appendingPathComponent("garbage.mp3")
         try Data((0..<2048).map { _ in UInt8.random(in: 0...255) }).write(to: garbage)
         let good = try taggedFile()
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(genre: "House"))] }

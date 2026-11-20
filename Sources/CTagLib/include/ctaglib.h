@@ -27,6 +27,9 @@ unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len);
 /// Replaces embedded pictures with a single front cover; data == NULL or len == 0 removes them.
 void ctl_set_cover(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime);
 
+/// Audio length in milliseconds, or -1 when the file has no audio properties.
+int ctl_audio_length_ms(ctl_handle *handle);
+
 /// Writes pending changes to disk. Returns false on failure.
 bool ctl_save(ctl_handle *handle);
 

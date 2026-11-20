@@ -7,6 +7,7 @@
 #include <taglib/tstring.h>
 #include <taglib/tstringlist.h>
 #include <taglib/tbytevector.h>
+#include <taglib/audioproperties.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +33,12 @@ ctl_handle *ctl_open(const char *path) {
         return nullptr;
     }
     return h;
+}
+
+int ctl_audio_length_ms(ctl_handle *handle) {
+    if (!handle) return -1;
+    TagLib::AudioProperties *p = handle->ref.audioProperties();
+    return p ? p->lengthInMilliseconds() : -1;
 }
 
 void ctl_close(ctl_handle *handle) { delete handle; }

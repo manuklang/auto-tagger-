@@ -52,4 +52,40 @@ private func tempCopy(of name: String) throws -> URL {
             try AudioFile(url: url).write(TrackTags(title: "X"), fields: [.title])
         }
     }
+
+    private func leftovers(_ url: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+            .filter { $0 != url.lastPathComponent }
+    }
+
+    @Test(arguments: fixtureNames())
+    func writeLeavesNoTempAndKeepsPermissions(name: String) throws {
+        let url = try tempCopy(of: name)
+        try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: url.path)
+        try AudioFile(url: url).write(TrackTags(title: "T"), fields: [.title])
+        #expect(try leftovers(url).isEmpty)
+        let perms = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        #expect(perms == 0o640)
+    }
+
+    @Test func readOnlyFailureLeavesNoTempAndFileUnchanged() throws {
+        let url = try tempCopy(of: "silence.mp3")
+        let before = try Data(contentsOf: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+        #expect(throws: AudioFileError.self) {
+            try AudioFile(url: url).write(TrackTags(title: "X"), fields: [.title])
+        }
+        #expect(try leftovers(url).isEmpty)
+        #expect(try Data(contentsOf: url) == before)
+        #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o444)
+    }
+
+    @Test(arguments: ["garbage.mp3", "garbage.flac", "garbage.wav", "garbage.m4a"])
+    func garbageFilesCannotOpen(name: String) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        try Data((0..<4096).map { _ in UInt8.random(in: 0...255) }).write(to: url)
+        #expect(throws: AudioFileError.self) { try AudioFile(url: url) }
+    }
 }

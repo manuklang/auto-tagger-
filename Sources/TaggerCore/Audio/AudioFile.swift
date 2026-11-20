@@ -17,7 +17,9 @@ public struct AudioFile {
         self.url = url
         // Validate eagerly so unsupported/corrupt files fail at construction.
         guard let h = ctl_open(url.path) else { throw AudioFileError.cannotOpen(url) }
-        ctl_close(h)
+        defer { ctl_close(h) }
+        // TagLib accepts arbitrary bytes for some formats (e.g. MP3); require real audio.
+        guard ctl_audio_length_ms(h) > 0 else { throw AudioFileError.cannotOpen(url) }
     }
 
     private func open() throws -> OpaquePointer {
@@ -52,19 +54,38 @@ public struct AudioFile {
         return max(w, hgt)
     }
 
+    /// Atomic: tags are written to a temp copy next to the original, which then replaces it.
+    /// On any failure the original is untouched and the temp file is removed.
     public func write(_ tags: TrackTags, fields: Set<TagField>) throws {
-        let h = try open()
+        let fm = FileManager.default
+        guard fm.isWritableFile(atPath: url.path) else { throw AudioFileError.cannotSave(url) }
+        // Keep the extension last: TagLib picks the parser from it.
+        let temp = url.deletingLastPathComponent()
+            .appendingPathComponent(".autotagger-tmp-\(UUID().uuidString)-\(url.lastPathComponent)")
+        defer { try? fm.removeItem(at: temp) }
+        do {
+            let attrs = try fm.attributesOfItem(atPath: url.path)
+            try fm.copyItem(at: url, to: temp)
+            try Self.writeInPlace(AudioFile(url: temp), tags, fields)
+            _ = try fm.replaceItemAt(url, withItemAt: temp)
+            var restore: [FileAttributeKey: Any] = [:]
+            if let p = attrs[.posixPermissions] { restore[.posixPermissions] = p }
+            if let c = attrs[.creationDate] { restore[.creationDate] = c }
+            try? fm.setAttributes(restore, ofItemAtPath: url.path)
+        } catch {
+            throw AudioFileError.cannotSave(url)
+        }
+    }
+
+    private static func writeInPlace(_ file: AudioFile, _ tags: TrackTags, _ fields: Set<TagField>) throws {
+        let h = try file.open()
         defer { ctl_close(h) }
         for field in TagField.allCases where fields.contains(field) {
             if let key = field.propertyKey, let path = field.keyPath {
-                if let value = tags[keyPath: path] {
-                    ctl_set(h, key, value)
-                } else {
-                    ctl_set(h, key, nil)
-                }
+                ctl_set(h, key, tags[keyPath: path])
             } else if field == .cover {
                 if let data = tags.cover {
-                    let mime = Self.mimeType(for: data)
+                    let mime = mimeType(for: data)
                     data.withUnsafeBytes { buf in
                         ctl_set_cover(h, buf.bindMemory(to: UInt8.self).baseAddress, data.count, mime)
                     }
@@ -73,7 +94,7 @@ public struct AudioFile {
                 }
             }
         }
-        guard ctl_save(h) else { throw AudioFileError.cannotSave(url) }
+        guard ctl_save(h) else { throw AudioFileError.cannotSave(file.url) }
     }
 
     private static func cover(of h: OpaquePointer) -> Data? {
