@@ -1,0 +1,41 @@
+{
+  "pagination": {"page": 1, "pages": 1, "per_page": 50, "items": 2, "urls": {}},
+  "results": [
+    {
+      "country": "Australia",
+      "year": "2018",
+      "format": ["File", "WAV", "Single"],
+      "label": ["Catch & Release (2)", "Fisher"],
+      "type": "release",
+      "genre": ["Electronic"],
+      "style": ["Tech House"],
+      "id": 12345678,
+      "barcode": [],
+      "user_data": {"in_wantlist": false, "in_collection": false},
+      "master_id": 0,
+      "master_url": null,
+      "uri": "/release/12345678-Fisher-Losing-It",
+      "catno": "CAR001",
+      "title": "Fisher (2) - Losing It",
+      "thumb": "https://i.discogs.com/thumb-12345678.jpeg",
+      "cover_image": "https://i.discogs.com/cover-12345678.jpeg",
+      "resource_url": "https://api.discogs.com/releases/12345678"
+    },
+    {
+      "country": "Europe",
+      "year": "2019",
+      "format": ["Vinyl", "12\"", "EP"],
+      "label": ["Insomniac Records"],
+      "type": "release",
+      "genre": ["Electronic"],
+      "style": ["House"],
+      "id": 87654321,
+      "uri": "/release/87654321-Various-Summer-Sampler",
+      "catno": "INS-002",
+      "title": "Various - Summer Sampler",
+      "thumb": "",
+      "cover_image": "https://i.discogs.com/cover-87654321.jpeg",
+      "resource_url": "https://api.discogs.com/releases/87654321"
+    }
+  ]
+}

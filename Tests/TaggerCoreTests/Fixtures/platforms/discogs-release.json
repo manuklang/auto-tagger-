@@ -1,0 +1,20 @@
+{
+  "id": 12345678,
+  "title": "Losing It",
+  "year": 2018,
+  "released": "2018-07-13",
+  "uri": "https://www.discogs.com/release/12345678-Fisher-Losing-It",
+  "artists": [{"name": "Fisher (2)", "anv": "", "join": "", "role": "", "id": 3920111}],
+  "labels": [{"name": "Catch & Release (2)", "catno": "CAR001", "entity_type": "1", "id": 1234}],
+  "genres": ["Electronic"],
+  "styles": ["Tech House"],
+  "tracklist": [
+    {"position": "1", "type_": "track", "title": "Losing It", "duration": "4:08"},
+    {"position": "2", "type_": "track", "title": "Losing It (Dub Mix)", "duration": "5:02",
+     "artists": [{"name": "Fisher (2)", "join": "&"}, {"name": "Some Remixer*", "join": ""}]}
+  ],
+  "images": [
+    {"type": "secondary", "uri": "https://i.discogs.com/secondary-12345678.jpeg", "width": 600, "height": 600},
+    {"type": "primary", "uri": "https://i.discogs.com/primary-12345678.jpeg", "width": 600, "height": 600}
+  ]
+}
