@@ -228,7 +228,9 @@ private func png(side: Int) throws -> Data {
 
     @Test func cancelStopsScheduling() async throws {
         let files = try (0..<20).map { _ in try taggedFile() }
+        let counter = Counter()
         let a = StubSource(id: .beatport) { _ in
+            await counter.increment()
             try await Task.sleep(for: .milliseconds(150))
             return [candidate(.beatport, tags: TrackTags(genre: "House", key: "A min"))]
         }
@@ -237,23 +239,25 @@ private func png(side: Int) throws -> Data {
         for await e in engine.run(files: files) {
             if case .tagged = e.status { tagged += 1; break }
         }
-        try await Task.sleep(for: .milliseconds(600))
+        // Far longer than the full batch (20 files x 150 ms / 2) would take.
+        try await Task.sleep(for: .seconds(2))
+        #expect(await counter.value <= 3)   // concurrency + 1
         var written = 0
         for f in files {
             let t = try AudioFile(url: f).readTags()
-            // Never half-written: genre and key are both present or both absent.
-            #expect((t.genre != nil) == (t.key != nil))
+            #expect((t.genre != nil) == (t.key != nil))   // never half-written
             #expect(t.title == "Test Track")
             if t.genre != nil { written += 1 }
         }
         #expect(tagged == 1)
-        #expect(written < 20)
-        #expect(written >= 1)
+        #expect(written >= 1 && written <= 3)
     }
 
     @Test func cancellingConsumerTaskStopsRun() async throws {
         let files = try (0..<20).map { _ in try taggedFile() }
+        let counter = Counter()
         let a = StubSource(id: .beatport) { _ in
+            await counter.increment()
             try await Task.sleep(for: .milliseconds(150))
             return [candidate(.beatport, tags: TrackTags(genre: "House"))]
         }
@@ -263,14 +267,72 @@ private func png(side: Int) throws -> Data {
             for await e in engine.run(files: files) { if case .tagged = e.status { n += 1 } }
             return n
         }
-        try await Task.sleep(for: .milliseconds(400))
+        while await counter.value < 3 { try await Task.sleep(for: .milliseconds(10)) }
         consumer.cancel()
-        let n = await consumer.value
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(n < 20)
+        _ = await consumer.value
+        try await Task.sleep(for: .seconds(2))
+        #expect(await counter.value <= 5)
         let written = try files.filter { try AudioFile(url: $0).readTags().genre != nil }.count
         #expect(written < 20)
     }
+
+    @Test func cancelBetweenFetchAndWriteLeavesFileUntouched() async throws {
+        let url = try taggedFile()
+        let gate = Gate()
+        let img = try png(side: 10)
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(genre: "House"), coverURL: URL(string: "https://example.com/c.png"))]
+        }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .cover]),
+                                   coverLoader: { _ in await gate.enterAndWait(); return img })
+        let consumer = Task { () -> [TaggingEvent] in
+            var events: [TaggingEvent] = []
+            for await e in engine.run(files: [url]) { events.append(e) }
+            return events
+        }
+        while !(await gate.entered) { try await Task.sleep(for: .milliseconds(10)) }
+        consumer.cancel()
+        _ = await consumer.value
+        await gate.open()                     // the download "finishes" after cancellation
+        try await Task.sleep(for: .milliseconds(500))
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.genre == nil)
+        #expect(back.cover == nil)
+        #expect(back.title == "Test Track")
+    }
+
+    @Test func undecodableCoverIsNotEmbedded() async throws {
+        let url = try taggedFile()
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(genre: "House"), coverURL: URL(string: "https://example.com/c.png"))]
+        }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .cover]),
+                                   coverLoader: { _ in Data("<html>".utf8) })
+        let t = try #require(terminal(await collect(engine, [url]), url))
+        #expect(t.status == .tagged(.beatport))
+        #expect(t.platformErrors[.beatport]?.hasPrefix("cover:") == true)
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.cover == nil)
+        #expect(back.genre == "House")
+    }
+}
+
+private actor Counter {
+    private(set) var value = 0
+    func increment() { value += 1 }
+}
+
+/// Lets a test hold a loader open and release it later (ignores task cancellation on purpose).
+private actor Gate {
+    private(set) var entered = false
+    private var isOpen = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    func enterAndWait() async {
+        entered = true
+        if isOpen { return }
+        await withCheckedContinuation { waiter = $0 }
+    }
+    func open() { isOpen = true; waiter?.resume(); waiter = nil }
 }
 
 @Suite struct MergeTests {
@@ -299,7 +361,8 @@ private func png(side: Int) throws -> Data {
             TaggingEngine.merge(existing: TrackTags(cover: existing), found: TrackTags(cover: d), fields: [.cover],
                                 onlyFillEmpty: only, existingCoverSize: es, newCoverSize: ns).1
         }
-        #expect(m(existing: nil, es: nil, ns: nil) == [.cover])
+        #expect(m(existing: nil, es: nil, ns: 500) == [.cover])
+        #expect(m(existing: nil, es: nil, ns: nil).isEmpty)   // undecodable bytes are never written
         #expect(m(existing: Data([9]), es: 1000, ns: 500).isEmpty)
         #expect(m(existing: Data([9]), es: 500, ns: 500).isEmpty)
         #expect(m(existing: Data([9]), es: 500, ns: 1000) == [.cover])

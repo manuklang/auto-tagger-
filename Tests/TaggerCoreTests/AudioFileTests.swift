@@ -88,4 +88,14 @@ private func tempCopy(of name: String) throws -> URL {
         try Data((0..<4096).map { _ in UInt8.random(in: 0...255) }).write(to: url)
         #expect(throws: AudioFileError.self) { try AudioFile(url: url) }
     }
+
+    @Test func writeThroughSymlinkReplacesTargetKeepsLink() throws {
+        let real = try tempCopy(of: "silence.mp3")
+        let link = real.deletingLastPathComponent().appendingPathComponent("link.mp3")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        try AudioFile(url: link).write(TrackTags(title: "Via Link"), fields: [.title])
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil)
+        #expect(try AudioFile(url: real).readTags().title == "Via Link")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: real.deletingLastPathComponent().path).count == 2)
+    }
 }

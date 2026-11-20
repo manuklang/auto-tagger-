@@ -90,9 +90,14 @@ public final class TaggingEngine: Sendable {
                existing.cover == nil || !options.onlyFillEmpty {
                 do {
                     let data = try await coverLoader(coverURL)
-                    foundTags.cover = data
-                    newCoverSize = Self.pixelSize(of: data)
-                    existingCoverSize = existing.cover == nil ? nil : audio.coverPixelSize()
+                    if let size = Self.pixelSize(of: data) {
+                        foundTags.cover = data
+                        newCoverSize = size
+                        existingCoverSize = existing.cover == nil ? nil : audio.coverPixelSize()
+                    } else {
+                        // HTML/JSON error pages etc. must never be embedded as an image.
+                        errors[source.id] = "cover: kein Bild"
+                    }
                 } catch is CancellationError {
                     return nil
                 } catch {
@@ -130,11 +135,12 @@ public final class TaggingEngine: Sendable {
         var toWrite = Set<TagField>()
         for field in fields {
             if field == .cover {
-                guard let newCover = found.cover, !newCover.isEmpty else { continue }
+                // Only decodable images (known pixel size) are ever written.
+                guard let newCover = found.cover, !newCover.isEmpty, let new = newCoverSize else { continue }
                 if existing.cover != nil {
                     if onlyFillEmpty { continue }
-                    // Replace only with a strictly larger image; unknown sizes never replace.
-                    guard let old = existingCoverSize, let new = newCoverSize, new > old else { continue }
+                    // Replace only with a strictly larger image; unknown existing size never replaces.
+                    guard let old = existingCoverSize, new > old else { continue }
                 }
                 result.cover = newCover
                 toWrite.insert(.cover)

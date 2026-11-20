@@ -58,20 +58,22 @@ public struct AudioFile {
     /// On any failure the original is untouched and the temp file is removed.
     public func write(_ tags: TrackTags, fields: Set<TagField>) throws {
         let fm = FileManager.default
-        guard fm.isWritableFile(atPath: url.path) else { throw AudioFileError.cannotSave(url) }
+        // Replace the real target so a symlink stays a symlink.
+        let target = url.resolvingSymlinksInPath()
+        guard fm.isWritableFile(atPath: target.path) else { throw AudioFileError.cannotSave(url) }
         // Keep the extension last: TagLib picks the parser from it.
-        let temp = url.deletingLastPathComponent()
-            .appendingPathComponent(".autotagger-tmp-\(UUID().uuidString)-\(url.lastPathComponent)")
+        let temp = target.deletingLastPathComponent()
+            .appendingPathComponent(".autotagger-tmp-\(UUID().uuidString)-\(target.lastPathComponent)")
         defer { try? fm.removeItem(at: temp) }
         do {
-            let attrs = try fm.attributesOfItem(atPath: url.path)
-            try fm.copyItem(at: url, to: temp)
+            let attrs = try fm.attributesOfItem(atPath: target.path)
+            try fm.copyItem(at: target, to: temp)
             try Self.writeInPlace(AudioFile(url: temp), tags, fields)
-            _ = try fm.replaceItemAt(url, withItemAt: temp)
+            _ = try fm.replaceItemAt(target, withItemAt: temp)
             var restore: [FileAttributeKey: Any] = [:]
             if let p = attrs[.posixPermissions] { restore[.posixPermissions] = p }
             if let c = attrs[.creationDate] { restore[.creationDate] = c }
-            try? fm.setAttributes(restore, ofItemAtPath: url.path)
+            try? fm.setAttributes(restore, ofItemAtPath: target.path)
         } catch {
             throw AudioFileError.cannotSave(url)
         }
