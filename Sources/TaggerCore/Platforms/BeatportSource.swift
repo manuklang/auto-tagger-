@@ -46,7 +46,11 @@ enum BeatportFamily {
         var sawEmpty = false
         // Documented location: props.pageProps.dehydratedState.queries[*].state.data.data
         if let queries = ((((root as? JSON)?["props"] as? JSON)?["pageProps"] as? JSON)?["dehydratedState"] as? JSON)?["queries"] as? [Any] {
-            for q in queries {
+            // Prefer queries whose key mentions "search" over other tracks-like queries (recommendations etc.).
+            let isSearch: (Any) -> Bool = { q in
+                ((q as? JSON)?["queryKey"]).map { "\($0)".lowercased().contains("search") } ?? false
+            }
+            for q in queries.filter(isSearch) + queries.filter({ !isSearch($0) }) {
                 guard let data = ((q as? JSON)?["state"] as? JSON)?["data"] else { continue }
                 let options: [Any?] = [(data as? JSON)?["data"], (data as? JSON)?["tracks"], data]
                 for candidate in options {
@@ -92,6 +96,10 @@ enum BeatportFamily {
     /// Artist names without Beatport's "(OZ)"-style disambiguation suffix, de-duplicated in order.
     private static func names(_ v: Any?) -> [String] {
         let raw: [String] = (v as? [Any]).map { $0.compactMap { named($0) } } ?? named(v).map { [$0] } ?? []
+        return dedupe(raw)
+    }
+
+    private static func dedupe(_ raw: [String]) -> [String] {
         var seen = Set<String>()
         return raw.compactMap { n -> String? in
             let clean = n.replacingOccurrences(of: "\\s*\\([A-Z]{2}\\)$", with: "", options: .regularExpression)
@@ -112,16 +120,23 @@ enum BeatportFamily {
         guard let name = PlatformSupport.nonEmpty(string(t["track_name"]) ?? string(t["name"])),
               let id = string(t["track_id"]) ?? string(t["id"]) else { return nil }
         let mix = string(t["mix_name"])
-        let artists = names(t["artists"])
-        let remixers = names(t["remixers"])
+        // Remixers are delivered inside artists[] with artist_type_name "Remixer" / "Beatsource Remixer".
+        let entries = (t["artists"] as? [Any])?.compactMap { $0 as? JSON } ?? []
+        let isRemixer: (JSON) -> Bool = { (string($0["artist_type_name"]) ?? "").lowercased().contains("remixer") }
+        var artists = names(entries.filter { !isRemixer($0) })
+        let remixers = names(entries.filter(isRemixer) + ((t["remixers"] as? [Any])?.compactMap { $0 as? JSON } ?? []))
+        if artists.isEmpty { artists = names(entries.isEmpty ? (t["artists"] as Any) : entries) }
         let release = t["release"] as? JSON
         let url = URL(string: "\(baseURL)/track/\(string(t["slug"]) ?? PlatformSupport.slug(name))/\(id)")
 
         var tags = TrackTags()
-        let isOriginal = mix.map { $0.lowercased() == "original mix" } ?? true
-        tags.title = isOriginal ? name : "\(name) (\(mix ?? ""))"
+        // Bare "Extended" / "Original" behave like "Extended Mix" / "Original Mix".
+        var fullMix = mix
+        if let m = mix, ["extended", "original", "radio", "club", "dub"].contains(m.lowercased()) { fullMix = m + " Mix" }
+        let isOriginal = fullMix.map { $0.lowercased() == "original mix" } ?? true
+        tags.title = isOriginal ? name : "\(name) (\(fullMix ?? ""))"
         tags.artist = PlatformSupport.joinArtists(artists)
-        tags.remixer = remixers.isEmpty ? nil : remixers.joined(separator: ", ")
+        tags.remixer = PlatformSupport.joinArtists(remixers)
         tags.album = named(release)
         tags.label = named(t["label"])
         tags.genre = named(t["genre"])

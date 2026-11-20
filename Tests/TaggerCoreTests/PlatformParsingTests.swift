@@ -331,7 +331,8 @@ private func htmlFixture(_ name: String) throws -> Data {
         #expect(c.coverURL?.absoluteString == "https://geo-media.beatport.com/image_size/1400x1400/fe8d9b3c-e42b-4c1d-85c7-699c522c09e4.jpg")
         #expect(c.detailURL?.absoluteString == "https://www.beatport.com/track/losing-it/10766349")
         #expect(c.tags.url == c.detailURL?.absoluteString)
-        #expect(c.tags.title == "Losing It (Extended)")
+        #expect(c.tags.title == "Losing It (Extended Mix)")
+        #expect(c.tags.remixer == nil)
 
         #expect(cands[1].artists == ["Aatig", "FISHER"])
         #expect(cands[1].tags.artist == "Aatig & FISHER")
@@ -344,10 +345,15 @@ private func htmlFixture(_ name: String) throws -> Data {
         // Sub-genre object, and a title that itself contains "Artist - ".
         #expect(cands[3].tags.style == "Dance")
         #expect(cands[3].mix == "MFresh Remix")
+        #expect(cands[3].artists == ["MFresh"])   // only a "Beatsource Remixer": fall back to all entries
+        #expect(cands[3].tags.remixer == "MFresh")
         #expect(cands[3].tags.bpm == "132")
 
         // Duplicate artist entries collapse.
+        // ...and a Remixer entry goes to the remixer tag, not the artist tag.
         #expect(cands[4].artists == ["Bob Marley & The Wailers", "FISHER"])
+        #expect(cands[4].tags.artist == "Bob Marley & The Wailers & FISHER")
+        #expect(cands[4].tags.remixer == "FISHER")
     }
 
     @Test func beatportMissingNextDataThrows() throws {
@@ -410,6 +416,12 @@ private func htmlFixture(_ name: String) throws -> Data {
         await #expect(throws: PlatformError.unexpectedFormat("blocked")) {
             try await TraxsourceSource(http: http).search(TrackQuery(artist: "Fisher", title: "Losing It", duration: nil))
         }
+    }
+
+    @Test func beatportPrefersSearchQueryOverOtherTrackLists() throws {
+        func track(_ n: String) -> String { #"{"track_id":1,"track_name":"\#(n)","mix_name":"Original Mix","bpm":120,"artists":[]}"# }
+        let json = #"{"props":{"pageProps":{"dehydratedState":{"queries":[{"queryKey":["recommended"],"state":{"data":{"data":[\#(track("Other"))]}}},{"queryKey":["search-tracks",{"q":"x"}],"state":{"data":{"data":[\#(track("Wanted"))]}}}]}}}}"#
+        #expect(try BeatportSource.parseSearch(nextData(json)).first?.title == "Wanted")
     }
 
     @Test func beatportJSONWithoutTracksThrows() {
