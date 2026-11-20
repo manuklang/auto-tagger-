@@ -8,6 +8,9 @@ let package = Package(
         .executable(name: "TaggerApp", targets: ["TaggerApp"]),
         .executable(name: "tagger-cli", targets: ["tagger-cli"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/scinfu/SwiftSoup", from: "2.14.4"),
+    ],
     targets: [
         .target(
             name: "CTagLib",
@@ -20,7 +23,7 @@ let package = Package(
                 .linkedLibrary("z"),
             ]
         ),
-        .target(name: "TaggerCore", dependencies: ["CTagLib"]),
+        .target(name: "TaggerCore", dependencies: ["CTagLib", .product(name: "SwiftSoup", package: "SwiftSoup")]),
         .executableTarget(name: "TaggerApp", dependencies: ["TaggerCore"]),
         .executableTarget(name: "tagger-cli", dependencies: ["TaggerCore"]),
         .testTarget(

@@ -30,7 +30,11 @@ public enum PlatformRegistry {
         case .spotify:
             return SpotifySource(clientID: credentials.spotifyClientID ?? "", secret: credentials.spotifySecret ?? "",
                                  limiter: RateLimiter(minInterval: id.defaultMinInterval))
-        default: return nil   // other sources are added in later tasks
+        case .beatport: return BeatportSource(http: http())
+        case .beatsource: return BeatsourceSource(http: http())
+        case .traxsource: return TraxsourceSource(http: http())
+        case .juno: return JunoSource(http: http())
+        case .bandcamp: return BandcampSource(http: http())
         }
     }
 }

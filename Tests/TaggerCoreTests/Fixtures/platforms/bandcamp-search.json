@@ -1,0 +1,55 @@
+{
+ "auto": {
+  "results": [
+   {
+    "type": "t",
+    "id": 395931563,
+    "art_id": 468380033,
+    "img_id": null,
+    "name": "Fisher - Losing It (Aleo Baile Edit)",
+    "band_id": 3310688090,
+    "band_name": "Aleo",
+    "album_name": null,
+    "item_url_root": "https://aleoofc.bandcamp.com",
+    "item_url_path": "https://aleoofc.bandcamp.com/track/fisher-losing-it-aleo-baile-edit",
+    "img": "https://f4.bcbits.com/img/0468380033_3.jpg",
+    "album_id": null,
+    "stat_params": "search_item_id=395931563&search_item_type=t&search_match_part=%3F&search_page_id=5988087317&search_page_no=0&search_rank=1"
+   },
+   {
+    "type": "t",
+    "id": 1116707101,
+    "art_id": 3867526073,
+    "img_id": null,
+    "name": "Fisher - Losing It (Vortex Afro House Remix)",
+    "band_id": 2064162944,
+    "band_name": "VORTEX",
+    "album_name": null,
+    "item_url_root": "https://vortexwaves.bandcamp.com",
+    "item_url_path": "https://vortexwaves.bandcamp.com/track/fisher-losing-it-vortex-afro-house-remix",
+    "img": "https://f4.bcbits.com/img/3867526073_3.jpg",
+    "album_id": null,
+    "stat_params": "search_item_id=1116707101&search_item_type=t&search_match_part=%3F&search_page_id=5988087317&search_page_no=0&search_rank=2"
+   },
+   {
+    "type": "t",
+    "id": 2076799821,
+    "art_id": 3920412478,
+    "img_id": null,
+    "name": "Fisher - Losing It (Evil Edit) [Clean]",
+    "band_id": 3201587709,
+    "band_name": "DJ Tools",
+    "album_name": "Halloween Essentials",
+    "item_url_root": "https://djtools.bandcamp.com",
+    "item_url_path": "https://djtools.bandcamp.com/track/fisher-losing-it-evil-edit-clean",
+    "img": "https://f4.bcbits.com/img/3920412478_3.jpg",
+    "album_id": 3986015400,
+    "stat_params": "search_item_id=2076799821&search_item_type=t&search_match_part=%3F&search_page_id=5988087317&search_page_no=0&search_rank=3"
+   }
+  ],
+  "stat_params_for_tag": "search_item_id=2&search_item_type=%40&search_match_part=%3F&search_page_id=5988087317&search_page_no=0&search_rank=1",
+  "time_ms": 126
+ },
+ "tag": {},
+ "genre": {}
+}

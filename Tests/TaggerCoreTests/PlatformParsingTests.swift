@@ -7,6 +7,11 @@ private func fixture(_ name: String) throws -> Data {
     return try Data(contentsOf: url)
 }
 
+private func htmlFixture(_ name: String) throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: "Fixtures/platforms/\(name)", withExtension: "html"))
+    return try Data(contentsOf: url)
+}
+
 @Suite struct PlatformParsingTests {
     // MARK: MusicBrainz
     @Test func musicBrainzSearch() throws {
@@ -295,5 +300,230 @@ private func fixture(_ name: String) throws -> Data {
         }
         #expect(PlatformRegistry.make(.discogs, credentials: Credentials()) == nil)
         #expect(PlatformRegistry.make(.spotify, credentials: Credentials()) == nil)
+    }
+}
+
+// MARK: - Web-scraped sources (Beatport, Beatsource, Traxsource, Juno, Bandcamp)
+
+@Suite struct WebPlatformParsingTests {
+    // MARK: Beatport / Beatsource
+    @Test func beatportSearch() throws {
+        let cands = try BeatportSource.parseSearch(htmlFixture("beatport-search"))
+        #expect(cands.count == 3)
+        let c = cands[0]
+        #expect(c.platform == .beatport)
+        #expect(c.id == "11928374")
+        #expect(c.title == "Losing It")
+        #expect(c.mix == "Original Mix")
+        #expect(c.artists == ["FISHER"])
+        #expect(c.tags.artist == "FISHER")
+        #expect(c.tags.bpm == "125")
+        #expect(c.tags.key == "A min")
+        #expect(c.tags.genre == "Tech House")
+        #expect(c.tags.label == "Catch & Release")
+        #expect(c.tags.album == "Losing It")
+        #expect(c.tags.releaseDate == "2018-12-21")
+        #expect(c.tags.isrc == "AUUM01800301")
+        #expect(c.tags.catalogNumber == "CAR001")
+        #expect(c.duration == 373)
+        #expect(c.coverURL?.absoluteString == "https://geo-media.beatport.com/image_size/1400x1400/6f3d1f1e-0c5d-4a77-9a39-2f4a1d7f4b10.jpg")
+        #expect(c.detailURL?.absoluteString == "https://www.beatport.com/track/losing-it/11928374")
+        #expect(c.tags.url == c.detailURL?.absoluteString)
+
+        #expect(cands[1].mix == "Extended Mix")
+        #expect(cands[1].tags.key == "Eb maj")
+        #expect(cands[1].tags.style == "Peak Time")
+        #expect(cands[1].tags.title == "Losing It (Extended Mix)")
+
+        let r = cands[2]
+        #expect(r.artists == ["FISHER", "Someone Else"])
+        #expect(r.tags.artist == "FISHER & Someone Else")
+        #expect(r.tags.remixer == "Aleo")
+        #expect(r.tags.key == "F# min")
+        #expect(r.tags.catalogNumber == nil)
+        #expect(r.tags.releaseDate == "2023-05-11")
+    }
+
+    @Test func beatportMissingNextDataThrows() throws {
+        #expect(throws: PlatformError.unexpectedFormat("__NEXT_DATA__")) {
+            try BeatportSource.parseSearch(htmlFixture("beatport-no-next-data"))
+        }
+        #expect(throws: PlatformError.unexpectedFormat("__NEXT_DATA__")) {
+            try BeatsourceSource.parseSearch(htmlFixture("beatport-no-next-data"))
+        }
+        #expect(throws: PlatformError.self) { try BeatportSource.parseSearch(Data()) }
+    }
+
+    @Test func cloudflareChallengeIsReportedAsBlocked() throws {
+        let page = try htmlFixture("cloudflare-challenge")
+        #expect(throws: PlatformError.unexpectedFormat("blocked")) { try BeatportSource.parseSearch(page) }
+        #expect(throws: PlatformError.unexpectedFormat("blocked")) { try BeatsourceSource.parseSearch(page) }
+        #expect(throws: PlatformError.unexpectedFormat("blocked")) { try TraxsourceSource.parseSearch(page) }
+        #expect(throws: PlatformError.unexpectedFormat("blocked")) { try JunoSource.parseSearch(page) }
+    }
+
+    private func nextData(_ json: String) -> Data {
+        Data(#"<html><body><script id="__NEXT_DATA__" type="application/json">\#(json)</script></body></html>"#.utf8)
+    }
+
+    @Test func beatportFindsTracksArrayOutsideTheDocumentedPath() throws {
+        // v4-style field names (`name`, nested key/genre/release.image) under an unexpected location.
+        let track = #"""
+        {"id":42,"name":"Track","mix_name":"Extended Mix","artists":[{"id":1,"name":"A"}],"bpm":128.4,
+         "key":{"name":"G Minor"},"genre":{"name":"House"},"sub_genre":null,"label":{"name":"L"},
+         "release":{"name":"R","image":{"uri":"https://x/y.jpg","dynamic_uri":"https://x/{w}x{h}/y.jpg"}},
+         "publish_date":"2024-01-02","length_ms":300000}
+        """#
+        let json = #"{"props":{"pageProps":{"somethingElse":{"hits":[\#(track)]},"other":[{"foo":1}]}}}"#
+        let c = try #require(BeatportSource.parseSearch(nextData(json)).first)
+        #expect(c.id == "42")
+        #expect(c.title == "Track")
+        #expect(c.mix == "Extended Mix")
+        #expect(c.artists == ["A"])
+        #expect(c.tags.bpm == "128")
+        #expect(c.tags.key == "G min")
+        #expect(c.tags.genre == "House")
+        #expect(c.tags.label == "L")
+        #expect(c.tags.album == "R")
+        #expect(c.coverURL?.absoluteString == "https://x/1400x1400/y.jpg")
+        #expect(c.duration == 300)
+    }
+
+    @Test func beatportEmptyResultIsNotAnError() throws {
+        let json = #"{"props":{"pageProps":{"dehydratedState":{"queries":[{"state":{"data":{"data":[],"count":0}}}]}}}}"#
+        #expect(try BeatportSource.parseSearch(nextData(json)).isEmpty)
+    }
+
+    @Test func http403BecomesBlocked() async {
+        let http = HTTPClient(limiter: RateLimiter(minInterval: .zero), headers: [:],
+                              transport: { req in (Data(), HTTPURLResponse(url: req.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!) },
+                              sleeper: { _ in })
+        await #expect(throws: PlatformError.unexpectedFormat("blocked")) {
+            try await BeatportSource(http: http).search(TrackQuery(artist: "Fisher", title: "Losing It", duration: nil))
+        }
+        await #expect(throws: PlatformError.unexpectedFormat("blocked")) {
+            try await TraxsourceSource(http: http).search(TrackQuery(artist: "Fisher", title: "Losing It", duration: nil))
+        }
+    }
+
+    @Test func beatportJSONWithoutTracksThrows() {
+        #expect(throws: PlatformError.self) { try BeatportSource.parseSearch(nextData(#"{"props":{"pageProps":{}}}"#)) }
+        #expect(throws: PlatformError.self) { try BeatportSource.parseSearch(nextData("not json")) }
+    }
+
+    @Test func beatsourceSearch() throws {
+        let c = try #require(BeatsourceSource.parseSearch(htmlFixture("beatsource-search")).first)
+        #expect(c.platform == .beatsource)
+        #expect(c.title == "Losing It")
+        #expect(c.mix == "Original Mix")
+        #expect(c.tags.genre == "House")
+        #expect(c.tags.bpm == "125")
+        #expect(c.detailURL?.absoluteString == "https://www.beatsource.com/track/losing-it/7700123")
+    }
+
+    @Test func keyNormalization() {
+        let cases = [("A Minor", "A min"), ("Eb Major", "Eb maj"), ("F# Minor", "F# min"), ("C Major", "C maj"),
+                     ("Am", "A min"), ("F#m", "F# min"), ("Bb", "Bb maj"), ("Amin", "A min"), ("F#maj", "F# maj"),
+                     ("A min", "A min"), ("B", "B maj"), ("Db Minor", "Db min")]
+        for (raw, expected) in cases { #expect(PlatformSupport.normalizeKey(raw) == expected, "\(raw)") }
+        #expect(PlatformSupport.normalizeKey("") == nil)
+        #expect(PlatformSupport.normalizeKey("???") == nil)
+    }
+
+    // MARK: Traxsource
+    @Test func traxsourceSearch() throws {
+        let cands = try TraxsourceSource.parseSearch(htmlFixture("traxsource-search"))
+        #expect(cands.count == 2)
+        let c = cands[0]
+        #expect(c.platform == .traxsource)
+        #expect(c.id == "10304211")
+        #expect(c.title == "Losing It")
+        #expect(c.mix == "Original Mix")
+        #expect(c.artists == ["Fisher"])
+        #expect(c.tags.bpm == "125")
+        #expect(c.tags.key == "A min")
+        #expect(c.tags.genre == "Tech House")
+        #expect(c.tags.label == "Catch & Release")
+        #expect(c.tags.releaseDate == "2018-12-21")
+        #expect(c.duration == 373)
+        #expect(c.detailURL?.absoluteString == "https://www.traxsource.com/title/1530934/losing-it")
+        #expect(c.coverURL != nil)
+        #expect(cands[1].artists == ["Fisher", "Other Guy"])
+        #expect(cands[1].mix == "Extended Mix")
+        #expect(cands[1].tags.key == "F# maj")
+        #expect(cands[1].tags.bpm == "126")
+    }
+
+    @Test func traxsourceNoRowsIsEmptyButNonHTMLThrows() throws {
+        #expect(try TraxsourceSource.parseSearch(Data("<html><body><p>No results</p></body></html>".utf8)).isEmpty)
+        #expect(throws: PlatformError.self) { try TraxsourceSource.parseSearch(Data()) }
+    }
+
+    @Test func traxsourceDetail() throws {
+        let base = try #require(TraxsourceSource.parseSearch(htmlFixture("traxsource-search")).first)
+        let c = try TraxsourceSource.parseDetail(htmlFixture("traxsource-title"), into: base)
+        #expect(c.tags.catalogNumber == "CAR001")
+        #expect(c.coverURL?.absoluteString == "https://geo-media.traxsource.com/cdn-cgi/image/w=1000/ts/1530934/cover.jpg")
+        #expect(c.tags.bpm == "125")   // untouched
+    }
+
+    // MARK: Juno
+    @Test func junoSearch() throws {
+        let cands = try JunoSource.parseSearch(htmlFixture("juno-search"))
+        #expect(cands.count == 2)
+        let c = cands[0]
+        #expect(c.platform == .juno)
+        #expect(c.id == "6071234-01")
+        #expect(c.title == "Losing It")
+        #expect(c.artists == ["Fisher"])
+        #expect(c.tags.label == "Catch & Release")
+        #expect(c.tags.catalogNumber == "CAR001")
+        #expect(c.tags.releaseDate == "2018-12-21")
+        #expect(c.tags.genre == "Tech House")
+        #expect(c.tags.bpm == "125")
+        #expect(c.coverURL?.absoluteString == "https://imagescdn.junodownload.com/full/CS6071234-01A.jpg")
+        #expect(c.detailURL?.absoluteString == "https://www.junodownload.com/products/fisher-losing-it/6071234-01/")
+        #expect(cands[1].artists == ["Fisher", "Someone"])
+        #expect(cands[1].tags.bpm == nil)
+        #expect(cands[1].tags.releaseDate == "2019-03-03")
+    }
+
+    // MARK: Bandcamp (real captures)
+    @Test func bandcampSearch() throws {
+        let cands = try BandcampSource.parseSearch(fixture("bandcamp-search"))
+        #expect(cands.count == 3)
+        let c = cands[0]
+        #expect(c.platform == .bandcamp)
+        #expect(c.id == "395931563")
+        #expect(c.title == "Losing It")
+        #expect(c.mix == "Aleo Baile Edit")
+        #expect(c.artists == ["Fisher"])
+        #expect(c.coverURL?.absoluteString == "https://f4.bcbits.com/img/0468380033_10.jpg")
+        #expect(c.detailURL?.absoluteString == "https://aleoofc.bandcamp.com/track/fisher-losing-it-aleo-baile-edit")
+        #expect(cands[2].tags.album == "Halloween Essentials")
+        #expect(cands[2].mix == "Evil Edit")
+        #expect(cands[2].title == "Losing It")
+    }
+
+    @Test func bandcampDetail() throws {
+        let base = try #require(BandcampSource.parseSearch(fixture("bandcamp-search")).first)
+        let c = try BandcampSource.parseDetail(htmlFixture("bandcamp-track"), into: base)
+        #expect(c.tags.releaseDate == "2023-05-11")
+        #expect(c.tags.genre == "World")
+        #expect(c.duration == 123)
+        #expect(c.coverURL?.absoluteString == "https://f4.bcbits.com/img/a0468380033_10.jpg")
+        #expect(c.tags.bpm == nil)
+        #expect(c.tags.key == nil)
+        #expect(throws: PlatformError.self) { try BandcampSource.parseDetail(Data("<html></html>".utf8), into: base) }
+    }
+
+    @Test func bandcampMalformedThrows() {
+        #expect(throws: PlatformError.self) { try BandcampSource.parseSearch(Data("<html>x</html>".utf8)) }
+    }
+
+    @Test func registryBuildsWebSources() {
+        for id in [PlatformID.beatport, .beatsource, .traxsource, .juno, .bandcamp] {
+            #expect(PlatformRegistry.make(id, credentials: Credentials())?.id == id)
+        }
     }
 }
