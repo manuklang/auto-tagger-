@@ -36,7 +36,7 @@ private actor Script {
 @Suite struct HTTPClientTests {
     private func make(_ s: Script, headers: [String: String] = [:]) -> HTTPClient {
         HTTPClient(limiter: RateLimiter(minInterval: .zero), headers: headers,
-                   transport: { try await s.next($0) }, sleeper: { await s.sleep($0) })
+                   transport: { await s.next($0) }, sleeper: { await s.sleep($0) })
     }
     private let url = URL(string: "https://example.test/x")!
 
@@ -81,5 +81,32 @@ private actor Script {
         let s = Script([(200, [:])])
         let v = try await make(s).json(URLRequest(url: url), as: A.self)
         #expect(v.a == 1)
+    }
+
+    @Test func nonFiniteRetryAfterDefaultsTo2s() async throws {
+        for bad in ["nan", "inf", "-inf"] {
+            let s = Script([(429, ["Retry-After": bad]), (200, [:])])
+            _ = try await make(s).data(URLRequest(url: url))
+            #expect(await s.sleeps == [.seconds(2)])
+        }
+    }
+
+    @Test func cancelledTaskThrowsWithoutCallingTransport() async {
+        let s = Script([(200, [:])])
+        let client = make(s)
+        let u = url
+        let task = Task {
+            while !Task.isCancelled { await Task.yield() }
+            return try await client.data(URLRequest(url: u))
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await s.requests.isEmpty)
+    }
+
+    @Test func urlErrorCancelledMapsToCancellationError() async {
+        let client = HTTPClient(limiter: RateLimiter(minInterval: .zero), headers: [:],
+                                transport: { _ in throw URLError(.cancelled) }, sleeper: { _ in })
+        await #expect(throws: CancellationError.self) { try await client.data(URLRequest(url: self.url)) }
     }
 }

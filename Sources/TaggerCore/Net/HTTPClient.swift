@@ -9,7 +9,7 @@ public enum HTTPError: Error, Equatable {
 
 public struct HTTPClient: Sendable {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-    typealias Sleeper = @Sendable (Duration) async -> Void
+    typealias Sleeper = @Sendable (Duration) async throws -> Void
 
     private let limiter: RateLimiter
     private let headers: [String: String]
@@ -19,7 +19,7 @@ public struct HTTPClient: Sendable {
     public init(limiter: RateLimiter, headers: [String: String] = [:]) {
         self.init(limiter: limiter, headers: headers,
                   transport: Self.urlSessionTransport,
-                  sleeper: { try? await Task.sleep(for: $0) })
+                  sleeper: { try await Task.sleep(for: $0) })
     }
 
     init(limiter: RateLimiter, headers: [String: String], transport: @escaping Transport, sleeper: @escaping Sleeper) {
@@ -43,6 +43,7 @@ public struct HTTPClient: Sendable {
         var retried = false
         while true {
             await limiter.wait()
+            try Task.checkCancellation()
             let data: Data, http: HTTPURLResponse
             do {
                 (data, http) = try await transport(request)
@@ -50,14 +51,18 @@ public struct HTTPClient: Sendable {
                 throw e
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let e as URLError where e.code == .cancelled {
+                throw CancellationError()
             } catch {
                 throw HTTPError.transport(error.localizedDescription)
             }
             if http.statusCode == 429 {
                 if retried { throw HTTPError.status(429) }
                 retried = true
-                let secs = http.value(forHTTPHeaderField: "Retry-After").flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? 2
-                await sleeper(.milliseconds(Int((min(max(secs, 0), 30) * 1000).rounded())))
+                let parsed = http.value(forHTTPHeaderField: "Retry-After").flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                let secs = parsed.flatMap { $0.isFinite ? $0 : nil } ?? 2
+                try await sleeper(.milliseconds(Int((min(max(secs, 0), 30) * 1000).rounded())))
+                try Task.checkCancellation()
                 continue
             }
             guard (200..<300).contains(http.statusCode) else { throw HTTPError.status(http.statusCode) }
