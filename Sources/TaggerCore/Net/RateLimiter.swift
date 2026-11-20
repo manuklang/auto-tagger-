@@ -24,6 +24,7 @@ extension PlatformID {
     public var defaultMinInterval: Duration {
         switch self {
         case .musicbrainz, .discogs: .milliseconds(1100)
+        case .itunes: .seconds(3)   // documented ~20 requests/min
         default: .milliseconds(300)
         }
     }

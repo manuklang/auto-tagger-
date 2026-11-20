@@ -16,6 +16,7 @@ import Foundation
         #expect(PlatformID.musicbrainz.defaultMinInterval == .milliseconds(1100))
         #expect(PlatformID.discogs.defaultMinInterval == .milliseconds(1100))
         #expect(PlatformID.beatport.defaultMinInterval == .milliseconds(300))
+        #expect(PlatformID.itunes.defaultMinInterval == .seconds(3))
     }
 }
 
@@ -46,6 +47,16 @@ private actor Script {
         #expect(!data.isEmpty)
         #expect(await s.requests.count == 2)
         #expect(await s.sleeps == [.seconds(3)])
+    }
+
+    @Test func retriesOnceOn503LikeOn429() async throws {
+        let s = Script([(503, ["Retry-After": "4"]), (200, [:])])
+        _ = try await make(s).data(URLRequest(url: url))
+        #expect(await s.requests.count == 2)
+        #expect(await s.sleeps == [.seconds(4)])
+        let s2 = Script([(503, [:]), (503, [:])])
+        await #expect(throws: HTTPError.status(503)) { try await make(s2).data(URLRequest(url: url)) }
+        #expect(await s2.requests.count == 2)
     }
 
     @Test func retryAfterCappedAt30AndDefaults2() async throws {

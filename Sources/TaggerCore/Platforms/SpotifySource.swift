@@ -43,7 +43,7 @@ public struct SpotifySource: PlatformSource {
         var query = "track:\(PlatformSupport.searchTitle(q))"
         if let a = PlatformSupport.searchArtist(q) { query = "artist:\(a) " + query }
         let url = PlatformSupport.url("https://api.spotify.com/v1/search",
-                                      [("type", "track"), ("q", query), ("limit", "25")])
+                                      [("type", "track"), ("q", query), ("limit", "10")])
         for attempt in 0..<2 {
             var req = URLRequest(url: url)
             req.setValue("Bearer \(try await tokens.token())", forHTTPHeaderField: "Authorization")

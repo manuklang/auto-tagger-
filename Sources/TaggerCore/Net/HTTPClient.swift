@@ -56,8 +56,8 @@ public struct HTTPClient: Sendable {
             } catch {
                 throw HTTPError.transport(error.localizedDescription)
             }
-            if http.statusCode == 429 {
-                if retried { throw HTTPError.status(429) }
+            if http.statusCode == 429 || http.statusCode == 503 {   // 503: MusicBrainz answers "busy" this way
+                if retried { throw HTTPError.status(http.statusCode) }
                 retried = true
                 let parsed = http.value(forHTTPHeaderField: "Retry-After").flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
                 let secs = parsed.flatMap { $0.isFinite ? $0 : nil } ?? 2
