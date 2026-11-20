@@ -47,7 +47,7 @@
   - `enum AudioFileError: Error { case cannotOpen(URL), cannotSave(URL) }`
   - Supported extensions: `AudioFile.supportedExtensions: Set<String> = ["mp3","flac","aif","aiff","wav","m4a","mp4","aac","ogg"]`
 
-- [ ] **Step 1:** `brew install taglib`; create `Package.swift` with targets `CTagLib` (C++17, `.systemLibrary` or `cxxSettings` + `linkerSettings` from `pkg-config --cflags --libs taglib`), `TaggerCore` (depends on CTagLib, SwiftSoup), `TaggerApp` (executable), `tagger-cli` (executable), test target `TaggerCoreTests` with `Fixtures` as resources.
+- [ ] **Step 1:** `brew install taglib`; create `Package.swift` with targets `CTagLib` (C++17, `.systemLibrary` or `cxxSettings` + `linkerSettings` from `pkg-config --cflags --libs taglib`), `TaggerCore` (depends on CTagLib; SwiftSoup is added later in Task 6), `TaggerApp` (executable, placeholder `Sources/TaggerApp/main.swift` printing nothing for now), `tagger-cli` (executable, placeholder `Sources/tagger-cli/main.swift`), test target `TaggerCoreTests` with `Fixtures` as resources. `swift build` must succeed at the end of this task.
 - [ ] **Step 2:** `Scripts/make-fixtures.sh` generates 1-second silent `silence.wav`, `.aiff`, `.flac`, `.m4a` with `afconvert`; MP3 fixture = 40 silent MPEG-1 Layer III frames written by the script (header `FF FB 90 64` + 413 zero bytes each). OGG: no encoder available → not covered by fixture tests (noted).
 - [ ] **Step 3: Failing test** `roundTripAllFormats`: for each fixture copied to a temp dir, write `TrackTags(title:"T", artist:"A", label:"L", genre:"Tech House", bpm:"124", key:"A min", isrc:"GBABC2400001", cover: <1×1 PNG>)` with all fields, read back, `#expect` equality for each written field and `cover != nil`.
 - [ ] **Step 4: Failing test** `untouchedFieldsSurvive`: write `title:"Old", album:"Keep"`, then write `title:"New"` with `fields: [.title]`, read → `title == "New"`, `album == "Keep"`.
@@ -59,13 +59,13 @@
 ### Task 2: Normalization and matcher
 
 **Files:**
-- Create: `Sources/TaggerCore/Matching/Normalize.swift`, `Sources/TaggerCore/Matching/Matcher.swift`, `Sources/TaggerCore/Models/TrackCandidate.swift`, `Tests/TaggerCoreTests/MatcherTests.swift`
+- Create: `Sources/TaggerCore/Matching/Normalize.swift`, `Sources/TaggerCore/Matching/Matcher.swift`, `Sources/TaggerCore/Models/TrackCandidate.swift`, `Sources/TaggerCore/Platforms/PlatformID.swift` (moved here from Task 4 because `TrackCandidate` needs it; interface exactly as listed in Task 4), `Tests/TaggerCoreTests/MatcherTests.swift`
 
 **Interfaces:**
 - Produces:
   - `struct TrackQuery: Sendable { var artist: String?; var title: String; var duration: TimeInterval? }`
   - `struct TrackCandidate: Sendable { var platform: PlatformID; var id: String; var tags: TrackTags; var title: String; var mix: String?; var artists: [String]; var duration: TimeInterval?; var coverURL: URL?; var detailURL: URL? }`
-  - `enum Normalize { static func text(_ s: String) -> String; static func splitArtists(_ s: String) -> [String] }`
+  - `enum Normalize { static func text(_ s: String) -> String; static func mix(_ title: String) -> String?; static func splitArtists(_ s: String) -> [String] }` — `text` lowercases, folds diacritics, removes feat./ft./featuring parts, maps `&`→`and`, strips punctuation (incl. en/em dash) and removes the neutral designator "original mix" only; other mix names stay. `mix` returns the normalized mix name from the last `(...)`/`[...]` group if it contains mix/edit/remix/dub/version/rework, else nil (so "Track (Original Mix)" → "original mix").
   - `struct Matcher { var threshold: Double  /* 0...1, default 0.85 */; var durationTolerance: TimeInterval? /* default nil, e.g. 10s */; func score(_ q: TrackQuery, _ c: TrackCandidate) -> Double; func best(_ q: TrackQuery, in: [TrackCandidate]) -> TrackCandidate? }`
 
 - [ ] **Step 1: Failing tests:**
@@ -93,7 +93,7 @@
 ### Task 4: HTTP layer, rate limiting, PlatformSource protocol
 
 **Files:**
-- Create: `Sources/TaggerCore/Platforms/PlatformID.swift`, `Sources/TaggerCore/Platforms/PlatformSource.swift`, `Sources/TaggerCore/Net/HTTPClient.swift`, `Sources/TaggerCore/Net/RateLimiter.swift`, `Tests/TaggerCoreTests/RateLimiterTests.swift`
+- Create (PlatformID.swift already exists from Task 2): `Sources/TaggerCore/Platforms/PlatformSource.swift`, `Sources/TaggerCore/Platforms/PlatformRegistry.swift`, `Sources/TaggerCore/Net/HTTPClient.swift`, `Sources/TaggerCore/Net/RateLimiter.swift`, `Tests/TaggerCoreTests/RateLimiterTests.swift`
 
 **Interfaces:**
 - Produces:
@@ -101,7 +101,8 @@
   - `protocol PlatformSource: Sendable { var id: PlatformID { get }; func search(_ q: TrackQuery) async throws -> [TrackCandidate]; func complete(_ c: TrackCandidate) async throws -> TrackCandidate /* default: returns c */ }`
   - `actor RateLimiter { init(minInterval: Duration); func wait() async }`
   - `struct HTTPClient: Sendable { init(limiter: RateLimiter, headers: [String:String] = [:]); func data(_ req: URLRequest) async throws -> Data; func json<T: Decodable>(_ req: URLRequest, as: T.Type) async throws -> T; func html(_ url: URL) async throws -> String }` — throws `HTTPError.status(Int)`; on 429 waits `Retry-After` (max 30 s) and retries once.
-  - `PlatformRegistry.make(_ id: PlatformID, credentials: Credentials) -> PlatformSource?` (nil if credentials missing); `struct Credentials: Sendable { var discogsToken, spotifyClientID, spotifySecret: String? }`
+  - `PlatformRegistry.make(_ id: PlatformID, credentials: Credentials) -> PlatformSource?` (nil if credentials missing); `struct Credentials: Codable, Sendable { var discogsToken, spotifyClientID, spotifySecret: String? }`. In this task the registry returns nil for every platform (no sources exist yet); Tasks 5 and 6 add their cases.
+  - `enum PlatformError: Error, Equatable { case unexpectedFormat(String), missingCredentials }` — thrown by parsers when a response doesn't have the expected structure.
 
 - [ ] **Step 1: Failing test** `rateLimiterSpacesCalls`: 3 `wait()` calls with 100 ms interval take ≥ 200 ms.
 - [ ] **Step 2:** Implement; default intervals: musicbrainz 1.1 s, discogs 1.1 s, others 0.3 s.
@@ -110,6 +111,7 @@
 ### Task 5: Platform sources (JSON APIs): MusicBrainz, Deezer, iTunes, Discogs, Spotify
 
 **Files:**
+- Modify: `Sources/TaggerCore/Platforms/PlatformRegistry.swift`, replace placeholder `Sources/tagger-cli/main.swift`
 - Create: `Sources/TaggerCore/Platforms/{MusicBrainz,Deezer,ITunes,Discogs,Spotify}Source.swift`, `Tests/TaggerCoreTests/Fixtures/platforms/<platform>-search.json` (+ detail JSON where used), `Tests/TaggerCoreTests/PlatformParsingTests.swift`, `Sources/tagger-cli/main.swift`
 
 **Interfaces:**
@@ -131,6 +133,7 @@ Endpoints (verify live with the CLI, reference: OneTagger source on GitHub):
 ### Task 6: Platform sources (web): Beatport, Beatsource, Traxsource, Juno, Bandcamp
 
 **Files:**
+- Modify: `Package.swift` (add SwiftSoup dependency to TaggerCore), `Sources/TaggerCore/Platforms/PlatformRegistry.swift`
 - Create: `Sources/TaggerCore/Platforms/{Beatport,Beatsource,Traxsource,Juno,Bandcamp}Source.swift`, fixtures `<platform>-search.html` / `.json`, extend `PlatformParsingTests.swift`
 
 Endpoints:
@@ -187,6 +190,7 @@ Endpoints:
 ### Task 9: SwiftUI app with Liquid Glass
 
 **Files:**
+- Delete: placeholder `Sources/TaggerApp/main.swift`
 - Create: `Sources/TaggerApp/TaggerApp.swift`, `Sources/TaggerApp/Model/LibraryModel.swift`, `Sources/TaggerApp/Views/{ContentView,PlatformSidebar,FileTable,OptionsInspector,ProgressBar,DropZone,SettingsView,BackupWarning}.swift`
 
 **Interfaces:**
