@@ -81,7 +81,7 @@ enum BeatportFamily {
     private static func named(_ v: Any?) -> String? {
         if let s = v as? String { return PlatformSupport.nonEmpty(s) }
         if let d = v as? JSON {
-            for k in ["name", "genre_name", "label_name", "artist_name", "release_name", "key_name"] {
+            for k in ["name", "genre_name", "label_name", "artist_name", "release_name", "key_name", "sub_genre_name"] {
                 if let s = string(d[k]) { return s }
             }
         }
@@ -89,16 +89,21 @@ enum BeatportFamily {
         return nil
     }
 
+    /// Artist names without Beatport's "(OZ)"-style disambiguation suffix, de-duplicated in order.
     private static func names(_ v: Any?) -> [String] {
-        if let a = v as? [Any] { return a.compactMap { named($0) } }
-        return named(v).map { [$0] } ?? []
+        let raw: [String] = (v as? [Any]).map { $0.compactMap { named($0) } } ?? named(v).map { [$0] } ?? []
+        var seen = Set<String>()
+        return raw.compactMap { n -> String? in
+            let clean = n.replacingOccurrences(of: "\\s*\\([A-Z]{2}\\)$", with: "", options: .regularExpression)
+            return PlatformSupport.nonEmpty(clean).flatMap { seen.insert($0).inserted ? $0 : nil }
+        }
     }
 
     private static func coverURL(release: JSON?, track: JSON) -> URL? {
         func size(_ s: String) -> String { s.replacingOccurrences(of: "{w}", with: "1400").replacingOccurrences(of: "{h}", with: "1400") }
         let image = release?["image"] as? JSON
         let raw = [release?["release_image_dynamic_uri"], image?["dynamic_uri"], release?["release_image_uri"], image?["uri"],
-                   track["track_image_dynamic_uri"], track["track_image_uri"]]
+]
             .compactMap { string($0) }.first
         return raw.flatMap { URL(string: size($0)) }
     }
@@ -130,7 +135,8 @@ enum BeatportFamily {
         tags.url = url?.absoluteString
 
         var duration: TimeInterval?
-        if let ms = (t["length_ms"] as? NSNumber)?.doubleValue, ms > 0 { duration = ms / 1000 }
+        // `length` is milliseconds in the real payload; `length_ms` or "m:ss" strings in other shapes.
+        if let ms = ((t["length_ms"] ?? t["length"]) as? NSNumber)?.doubleValue, ms > 0 { duration = ms / 1000 }
         else { duration = PlatformSupport.clock(string(t["length"])) }
 
         return TrackCandidate(platform: platform, id: id, tags: tags, title: name, mix: mix, artists: artists, duration: duration,

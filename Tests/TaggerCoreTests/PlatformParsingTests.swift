@@ -308,40 +308,46 @@ private func htmlFixture(_ name: String) throws -> Data {
 @Suite struct WebPlatformParsingTests {
     // MARK: Beatport / Beatsource
     @Test func beatportSearch() throws {
+        // Real capture ("Fisher" / "Losing It"), trimmed to 5 tracks.
         let cands = try BeatportSource.parseSearch(htmlFixture("beatport-search"))
-        #expect(cands.count == 3)
+        #expect(cands.count == 5)
         let c = cands[0]
         #expect(c.platform == .beatport)
-        #expect(c.id == "11928374")
+        #expect(c.id == "10766349")
         #expect(c.title == "Losing It")
-        #expect(c.mix == "Original Mix")
-        #expect(c.artists == ["FISHER"])
+        #expect(c.mix == "Extended")
+        #expect(c.artists == ["FISHER"])   // "(OZ)" disambiguation stripped
         #expect(c.tags.artist == "FISHER")
         #expect(c.tags.bpm == "125")
-        #expect(c.tags.key == "A min")
+        #expect(c.tags.key == "G maj")
         #expect(c.tags.genre == "Tech House")
         #expect(c.tags.label == "Catch & Release")
         #expect(c.tags.album == "Losing It")
-        #expect(c.tags.releaseDate == "2018-12-21")
-        #expect(c.tags.isrc == "AUUM01800301")
-        #expect(c.tags.catalogNumber == "CAR001")
-        #expect(c.duration == 373)
-        #expect(c.coverURL?.absoluteString == "https://geo-media.beatport.com/image_size/1400x1400/6f3d1f1e-0c5d-4a77-9a39-2f4a1d7f4b10.jpg")
-        #expect(c.detailURL?.absoluteString == "https://www.beatport.com/track/losing-it/11928374")
+        #expect(c.tags.releaseDate == "2018-07-13")
+        #expect(c.tags.isrc == "CA5KR1821203")
+        #expect(c.tags.catalogNumber == "CR001B")
+        #expect(c.tags.trackNumber == "1")
+        #expect(c.duration == 400.509)
+        #expect(c.coverURL?.absoluteString == "https://geo-media.beatport.com/image_size/1400x1400/fe8d9b3c-e42b-4c1d-85c7-699c522c09e4.jpg")
+        #expect(c.detailURL?.absoluteString == "https://www.beatport.com/track/losing-it/10766349")
         #expect(c.tags.url == c.detailURL?.absoluteString)
+        #expect(c.tags.title == "Losing It (Extended)")
 
+        #expect(cands[1].artists == ["Aatig", "FISHER"])
+        #expect(cands[1].tags.artist == "Aatig & FISHER")
         #expect(cands[1].mix == "Extended Mix")
-        #expect(cands[1].tags.key == "Eb maj")
-        #expect(cands[1].tags.style == "Peak Time")
-        #expect(cands[1].tags.title == "Losing It (Extended Mix)")
+        #expect(cands[1].tags.key == "Eb min")
 
-        let r = cands[2]
-        #expect(r.artists == ["FISHER", "Someone Else"])
-        #expect(r.tags.artist == "FISHER & Someone Else")
-        #expect(r.tags.remixer == "Aleo")
-        #expect(r.tags.key == "F# min")
-        #expect(r.tags.catalogNumber == nil)
-        #expect(r.tags.releaseDate == "2023-05-11")
+        #expect(cands[2].mix == "Original Mix")
+        #expect(cands[2].tags.title == "Stop It")   // Original Mix is not appended
+
+        // Sub-genre object, and a title that itself contains "Artist - ".
+        #expect(cands[3].tags.style == "Dance")
+        #expect(cands[3].mix == "MFresh Remix")
+        #expect(cands[3].tags.bpm == "132")
+
+        // Duplicate artist entries collapse.
+        #expect(cands[4].artists == ["Bob Marley & The Wailers", "FISHER"])
     }
 
     @Test func beatportMissingNextDataThrows() throws {
@@ -415,10 +421,10 @@ private func htmlFixture(_ name: String) throws -> Data {
         let c = try #require(BeatsourceSource.parseSearch(htmlFixture("beatsource-search")).first)
         #expect(c.platform == .beatsource)
         #expect(c.title == "Losing It")
-        #expect(c.mix == "Original Mix")
-        #expect(c.tags.genre == "House")
+        #expect(c.mix == "Extended")
+        #expect(c.tags.genre == "Tech House")
         #expect(c.tags.bpm == "125")
-        #expect(c.detailURL?.absoluteString == "https://www.beatsource.com/track/losing-it/7700123")
+        #expect(c.detailURL?.absoluteString == "https://www.beatsource.com/track/losing-it/10766349")
     }
 
     @Test func keyNormalization() {
