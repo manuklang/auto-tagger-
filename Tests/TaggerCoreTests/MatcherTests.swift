@@ -122,6 +122,12 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
         let q2 = TrackQuery(artist: "Artist", title: "Halo", duration: nil)
         let two = cand("Halo 2"), one = cand("Halo")
         #expect(m.best(q2, in: [two, one])?.id == one.id)
+
+        // Real clamped tie: "Tracks (Dub Mix)" raw ~1.03, exact raw 1.05; both clamp to 1.0.
+        let q3 = TrackQuery(artist: "Artist", title: "Track (Dub Mix)", duration: nil)
+        let near = cand("Tracks", mix: "Dub Mix"), exactDub = cand("Track", mix: "Dub Mix")
+        #expect(m.score(q3, near) == 1 && m.score(q3, exactDub) == 1)
+        #expect(m.best(q3, in: [near, exactDub])?.id == exactDub.id)
     }
 
     @Test func numberedTitlesDiffer() {

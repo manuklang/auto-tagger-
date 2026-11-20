@@ -51,4 +51,13 @@ import Testing
             #expect(!q.title.isEmpty, "name: \(name)")
         }
     }
+
+    @Test func trackNumberStrippedBeforeUnderscores() {
+        let a = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/01_Artist_-_Title.mp3"), duration: nil)
+        #expect(a.artist == "Artist")
+        #expect(a.title == "Title")
+        let b = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/3_Title.mp3"), duration: nil)
+        #expect(b.artist == nil)
+        #expect(b.title == "Title")
+    }
 }

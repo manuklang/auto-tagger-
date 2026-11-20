@@ -24,9 +24,8 @@ public enum QueryBuilder {
     private static func parseFilename(_ url: URL) -> (artist: String?, title: String) {
         var stem = url.deletingPathExtension().lastPathComponent
         // Leading track number, e.g. "01 - ", "02. ", "3_".
-        stem = stem.replacingOccurrences(of: "_", with: " ")
         stem = stem.replacingOccurrences(of: "^\\s*\\d{1,3}\\s*[-._)]\\s*", with: "", options: .regularExpression)
-        stem = stem.trimmingCharacters(in: .whitespaces)
+        stem = stem.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
 
         if let r = stem.range(of: " - ") {
             let artist = String(stem[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
