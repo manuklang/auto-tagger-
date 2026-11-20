@@ -1,0 +1,180 @@
+import AVFoundation
+import Foundation
+import ImageIO
+
+/// Tags files by querying platforms in priority order; the first good match wins (no merging across platforms).
+///
+/// Cancellation: terminating the stream (consumer breaks out, or its task is cancelled) cancels the run.
+/// No further files are started. A file that is in flight and has not reached its write step is dropped:
+/// it is not written and emits nothing after its `.running` event. The write itself (a single TagLib
+/// open-set-save with only non-nil values) is never interrupted, so a file is either untouched or fully tagged.
+public final class TaggingEngine: Sendable {
+    private let sources: [PlatformSource]
+    private let options: TaggingOptions
+    private let coverLoader: @Sendable (URL) async throws -> Data
+
+    public init(sources: [PlatformSource], options: TaggingOptions,
+                coverLoader: @escaping @Sendable (URL) async throws -> Data) {
+        self.sources = sources
+        self.options = options
+        self.coverLoader = coverLoader
+    }
+
+    public func run(files: [URL]) -> AsyncStream<TaggingEvent> {
+        AsyncStream { continuation in
+            let task = Task {
+                let limit = max(1, options.concurrency)
+                await withTaskGroup(of: Void.self) { group in
+                    var running = 0
+                    for file in files {
+                        if Task.isCancelled { break }
+                        if running >= limit { await group.next(); running -= 1 }
+                        if Task.isCancelled { break }
+                        group.addTask { await self.process(file, continuation: continuation) }
+                        running += 1
+                    }
+                    await group.waitForAll()
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // MARK: - Per file
+
+    private func process(_ file: URL, continuation: AsyncStream<TaggingEvent>.Continuation) async {
+        continuation.yield(TaggingEvent(file: file, status: .running))
+        guard let event = await tag(file), !Task.isCancelled else { return }
+        continuation.yield(event)
+    }
+
+    /// nil = cancelled before writing.
+    private func tag(_ file: URL) async -> TaggingEvent? {
+        let audio: AudioFile
+        let existing: TrackTags
+        do {
+            audio = try AudioFile(url: file)
+            existing = try audio.readTags()
+        } catch {
+            return TaggingEvent(file: file, status: .failed("Datei nicht lesbar"))
+        }
+        let duration = await Self.duration(of: file)
+        if Task.isCancelled { return nil }
+        let query = QueryBuilder.query(tags: existing, fileURL: file, duration: duration)
+        let matcher = Matcher(threshold: options.threshold, durationTolerance: options.durationTolerance)
+
+        var errors: [PlatformID: String] = [:]
+        let ordered = options.platforms.compactMap { id in sources.first { $0.id == id } }
+        for source in ordered {
+            if Task.isCancelled { return nil }
+            let found: TrackCandidate
+            do {
+                guard let hit = matcher.best(query, in: try await source.search(query)) else { continue }
+                found = try await source.complete(hit)
+            } catch is CancellationError {
+                return nil
+            } catch {
+                errors[source.id] = Self.describe(error)
+                continue
+            }
+
+            var foundTags = found.tags
+            if options.keyFormat == .camelot, let key = foundTags.key, let camelot = MusicalKey.camelot(from: key) {
+                foundTags.key = camelot
+            }
+
+            var existingCoverSize: Int?
+            var newCoverSize: Int?
+            if options.fields.contains(.cover), let coverURL = found.coverURL,
+               existing.cover == nil || !options.onlyFillEmpty {
+                do {
+                    let data = try await coverLoader(coverURL)
+                    foundTags.cover = data
+                    newCoverSize = Self.pixelSize(of: data)
+                    existingCoverSize = existing.cover == nil ? nil : audio.coverPixelSize()
+                } catch is CancellationError {
+                    return nil
+                } catch {
+                    errors[source.id] = "cover: " + Self.describe(error)
+                }
+            }
+
+            // Everything is fetched; from here on the file is written or not, never interrupted.
+            if Task.isCancelled { return nil }
+            let (merged, toWrite) = Self.merge(existing: existing, found: foundTags, fields: options.fields,
+                                               onlyFillEmpty: options.onlyFillEmpty,
+                                               existingCoverSize: existingCoverSize, newCoverSize: newCoverSize)
+            if !toWrite.isEmpty {
+                guard FileManager.default.isWritableFile(atPath: file.path) else {
+                    return TaggingEvent(file: file, status: .failed("Datei ist schreibgeschützt"), platformErrors: errors)
+                }
+                do {
+                    try audio.write(merged, fields: toWrite)
+                } catch {
+                    return TaggingEvent(file: file, status: .failed("Schreiben fehlgeschlagen"), platformErrors: errors)
+                }
+            }
+            return TaggingEvent(file: file, status: .tagged(source.id), platformErrors: errors)
+        }
+        return TaggingEvent(file: file, status: .notFound, platformErrors: errors)
+    }
+
+    // MARK: - Merge
+
+    /// Returns the tags to write and the fields to write. Only fields with a non-nil new value are ever
+    /// returned (AudioFile.write would otherwise remove them).
+    public static func merge(existing: TrackTags, found: TrackTags, fields: Set<TagField>, onlyFillEmpty: Bool,
+                             existingCoverSize: Int?, newCoverSize: Int?) -> (TrackTags, Set<TagField>) {
+        var result = existing
+        var toWrite = Set<TagField>()
+        for field in fields {
+            if field == .cover {
+                guard let newCover = found.cover, !newCover.isEmpty else { continue }
+                if existing.cover != nil {
+                    if onlyFillEmpty { continue }
+                    // Replace only with a strictly larger image; unknown sizes never replace.
+                    guard let old = existingCoverSize, let new = newCoverSize, new > old else { continue }
+                }
+                result.cover = newCover
+                toWrite.insert(.cover)
+            } else if let path = field.keyPath {
+                guard let value = found[keyPath: path]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !value.isEmpty else { continue }
+                if onlyFillEmpty, let old = existing[keyPath: path],
+                   !old.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+                result[keyPath: path] = value
+                toWrite.insert(field)
+            }
+        }
+        return (result, toWrite)
+    }
+
+    // MARK: - Helpers
+
+    static func describe(_ error: Error) -> String {
+        switch error {
+        case let HTTPError.status(code): return "HTTP \(code)"
+        case let HTTPError.transport(msg): return msg
+        case HTTPError.invalidResponse: return "ungültige Antwort"
+        case let HTTPError.decoding(msg): return msg
+        case let PlatformError.unexpectedFormat(msg): return msg
+        case PlatformError.missingCredentials: return "Zugangsdaten fehlen"
+        default: return error.localizedDescription
+        }
+    }
+
+    static func pixelSize(of data: Data) -> Int? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return max(w, h)
+    }
+
+    static func duration(of file: URL) async -> TimeInterval? {
+        guard let time = try? await AVURLAsset(url: file).load(.duration) else { return nil }
+        let seconds = time.seconds
+        return seconds.isFinite && seconds > 0 ? seconds : nil
+    }
+}
