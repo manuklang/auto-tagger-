@@ -1,7 +1,10 @@
 import Foundation
 
 public enum Normalize {
-    private static let mixWords = ["mix", "edit", "remix", "dub", "version", "rework"]
+    private static let mixWords: Set<String> = [
+        "mix", "edit", "remix", "dub", "version", "rework", "instrumental", "acapella", "cappella",
+        "live", "vip", "bootleg", "remaster", "club", "radio", "extended",
+    ]
     private static let featPattern = "(feat|ft|featuring)"
 
     /// Lowercase, fold diacritics, drop apostrophes, `&` -> `and`, strip feat. parts and punctuation.
@@ -11,21 +14,28 @@ public enum Normalize {
         return collapse(removeOriginalMix(cleaned))
     }
 
-    /// Normalized mix name from the last `(...)` / `[...]` group, if it looks like a mix designation.
-    public static func mix(_ title: String) -> String? {
-        guard let group = lastGroup(in: title) else { return nil }
-        let name = clean(removingFeat(group.content))
+    /// Normalized mix name from a trailing " - <mix>" suffix or the last `(...)` / `[...]` group,
+    /// if it looks like a mix designation.
+    public static func mix(_ title: String) -> String? { splitMix(title).mix }
+
+    /// Title with the trailing mix designation removed (if there is one), normalized via `text`.
+    static func baseTitle(_ title: String) -> String { text(splitMix(title).base) }
+
+    private static func mixName(_ raw: String) -> String? {
+        let name = clean(removingFeat(raw))
         let words = name.split(separator: " ").map(String.init)
-        guard words.contains(where: { w in mixWords.contains(w) }) else { return nil }
-        return name
+        return words.contains(where: { mixWords.contains($0) }) ? name : nil
     }
 
-    /// Title with the trailing mix group removed (if it is one), normalized via `text`.
-    static func baseTitle(_ title: String) -> String {
-        if mix(title) != nil, let group = lastGroup(in: title) {
-            return text(group.remainder)
+    private static func splitMix(_ title: String) -> (mix: String?, base: String) {
+        if let r = title.range(of: " - ", options: .backwards),
+           let name = mixName(String(title[r.upperBound...])) {
+            return (name, String(title[..<r.lowerBound]))
         }
-        return text(title)
+        if let g = lastGroup(in: title), let name = mixName(g.content) {
+            return (name, g.remainder)
+        }
+        return (nil, title)
     }
 
     public static func splitArtists(_ s: String) -> [String] {
@@ -44,7 +54,7 @@ public enum Normalize {
             of: "[\\(\\[]\\s*\(featPattern)\\b\\.?[^\\)\\]]*[\\)\\]]", with: " ",
             options: [.regularExpression, .caseInsensitive])
         t = t.replacingOccurrences(
-            of: "\\b\(featPattern)\\b\\.?[^\\(\\[]*", with: " ",
+            of: "\\b\(featPattern)\\b\\.?.*?(?=\\s+-\\s+|[\\(\\[]|$)", with: " ",
             options: [.regularExpression, .caseInsensitive])
         return t
     }

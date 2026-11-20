@@ -10,31 +10,45 @@ public struct Matcher: Sendable {
     }
 
     public func score(_ q: TrackQuery, _ c: TrackCandidate) -> Double {
+        min(1, max(0, rawScore(q, c)))
+    }
+
+    /// Unclamped, so that `best` can still rank candidates that would all clamp to 1.
+    private func rawScore(_ q: TrackQuery, _ c: TrackCandidate) -> Double {
         if let tol = durationTolerance, let qd = q.duration, let cd = c.duration, abs(qd - cd) > tol {
             return 0
         }
+        let qBase = Normalize.baseTitle(q.title)
+        guard !qBase.isEmpty else { return 0 }
         let candTitle = Self.comparisonTitle(c)
-        let titleScore = Self.jaroWinkler(Normalize.baseTitle(q.title), Normalize.baseTitle(candTitle))
+        let cBase = Normalize.baseTitle(candTitle)
 
-        let base: Double
-        if let qa = q.artist, !Normalize.splitArtists(qa).isEmpty {
-            let artistScore = Self.artistScore(Normalize.splitArtists(qa), c.artists.flatMap(Normalize.splitArtists))
-            base = 0.6 * titleScore + 0.4 * artistScore
-        } else {
-            base = titleScore
-        }
+        var titleScore = Self.jaroWinkler(qBase, cBase)
+        if Self.numberTokens(qBase) != Self.numberTokens(cBase) { titleScore = 0 }
 
         let qMix = Self.effectiveMix(Normalize.mix(q.title))
         let cMix = Self.effectiveMix(Normalize.mix(candTitle))
-        let adjusted = base + (qMix == cMix ? 0.05 : -0.1)
-        return min(1, max(0, adjusted))
+        guard let delta = Self.mixAdjustment(query: qMix, candidate: cMix) else { return 0 }
+
+        let queryArtists = q.artist.map(Normalize.splitArtists) ?? []
+        if queryArtists.isEmpty {
+            // Title-only: no mix bonus, penalties still apply.
+            return titleScore + min(0, delta)
+        }
+        let candArtists = c.artists.flatMap(Normalize.splitArtists)
+        if candArtists.isEmpty {
+            guard titleScore >= 0.95 else { return 0 }
+            return titleScore + min(0, delta)
+        }
+        let artist = Self.artistScore(queryArtists, candArtists)
+        return 0.6 * titleScore + 0.4 * artist + delta
     }
 
     public func best(_ q: TrackQuery, in candidates: [TrackCandidate]) -> TrackCandidate? {
         var bestCandidate: TrackCandidate?
         var bestScore = -1.0
         for c in candidates {
-            let s = score(q, c)
+            let s = rawScore(q, c)
             if s >= threshold, s > bestScore { bestScore = s; bestCandidate = c }
         }
         return bestCandidate
@@ -55,8 +69,28 @@ public struct Matcher: Sendable {
         return "\(c.title) (\(mix))"
     }
 
+    /// nil result = candidate rejected (different explicit mix).
+    private static func mixAdjustment(query q: String, candidate c: String) -> Double? {
+        let ext = "extended mix"
+        switch (q.isEmpty, c.isEmpty) {
+        case (true, true): return 0
+        case (true, false): return c == ext ? -0.03 : -0.25
+        case (false, true): return q == ext ? -0.03 : -0.25
+        case (false, false): return q == c ? 0.05 : nil
+        }
+    }
+
+    private static let romans: Set<String> = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
+
+    private static func numberTokens(_ s: String) -> Set<String> {
+        Set(s.split(separator: " ").map(String.init).filter {
+            romans.contains($0) || $0.allSatisfy(\.isNumber)
+        })
+    }
+
+    /// Full credit only for an exact normalized artist match; near-identical names get 0.8 x similarity
+    /// when extremely close (typos), otherwise nothing.
     private static func artistScore(_ query: [String], _ candidate: [String]) -> Double {
-        guard !candidate.isEmpty else { return 0 }
         var best = 0.0
         for qa in query {
             for ca in candidate {
@@ -64,8 +98,7 @@ public struct Matcher: Sendable {
                 best = max(best, jaroWinkler(qa, ca))
             }
         }
-        if best >= 0.95 { return 1 }
-        return best < 0.8 ? 0 : best
+        return best >= 0.97 ? best * 0.8 : 0
     }
 
     static func jaroWinkler(_ a: String, _ b: String) -> Double {

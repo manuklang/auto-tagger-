@@ -22,7 +22,8 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
         #expect(Normalize.mix("Track (Original Mix)") == "original mix")
         #expect(Normalize.mix("Track [Dub Mix]") == "dub mix")
         #expect(Normalize.mix("Track (Foo Remix) (Extended Mix)") == "extended mix")
-        #expect(Normalize.mix("Track (Live)") == nil)
+        #expect(Normalize.mix("Track (Part 2)") == nil)
+        #expect(Normalize.mix("Track (Live)") == "live")
         #expect(Normalize.mix("Track") == nil)
     }
 
@@ -88,5 +89,63 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
     @Test func titleOnlyQuery() {
         let q = TrackQuery(artist: nil, title: "Track", duration: nil)
         #expect(m.best(q, in: [cand("Track", artists: ["Whoever"])]) != nil)
+    }
+
+    @Test func wrongMixAloneIsRejected() {
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
+        #expect(m.best(q, in: [cand("Track", mix: "Dub Mix")]) == nil)
+        #expect(m.best(q, in: [cand("Track (Instrumental)")]) == nil)
+    }
+
+    @Test func differentRemixRejected() {
+        let q = TrackQuery(artist: "Artist", title: "Track (Foo Remix)", duration: nil)
+        #expect(m.best(q, in: [cand("Track", mix: "Bar Remix")]) == nil)
+    }
+
+    @Test func extendedIsAcceptableForPlainQuery() {
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
+        #expect(m.best(q, in: [cand("Track", mix: "Extended Mix")]) != nil)
+    }
+
+    @Test func dashFormMixMatches() {
+        let q = TrackQuery(artist: "Artist", title: "Track - Extended Mix", duration: nil)
+        #expect(m.best(q, in: [cand("Track", mix: "Extended Mix")]) != nil)
+        #expect(Normalize.mix("Track - Extended Mix") == "extended mix")
+        #expect(Normalize.text("Song feat. X - Dub Mix") == "song dub mix")
+    }
+
+    @Test func tieBreakUsesUnclampedScore() throws {
+        let q = TrackQuery(artist: "Artist", title: "Halo (Dub Mix)", duration: nil)
+        let plain = cand("Halo", mix: "Extended Mix")
+        let exact = cand("Halo", mix: "Dub Mix")
+        #expect(m.best(q, in: [exact, plain])?.id == exact.id)
+        let q2 = TrackQuery(artist: "Artist", title: "Halo", duration: nil)
+        let two = cand("Halo 2"), one = cand("Halo")
+        #expect(m.best(q2, in: [two, one])?.id == one.id)
+    }
+
+    @Test func numberedTitlesDiffer() {
+        let q = TrackQuery(artist: "Artist", title: "Part 1", duration: nil)
+        #expect(m.best(q, in: [cand("Part 2")]) == nil)
+        let q2 = TrackQuery(artist: "Artist", title: "Part II", duration: nil)
+        #expect(m.best(q2, in: [cand("Part III")]) == nil)
+    }
+
+    @Test func similarArtistNamesRejected() {
+        let q = TrackQuery(artist: "Mike Dean", title: "Track", duration: nil)
+        #expect(m.best(q, in: [cand("Track", artists: ["Mike Dune"])]) == nil)
+        let q2 = TrackQuery(artist: "Florence and the Machine", title: "Track", duration: nil)
+        #expect(m.best(q2, in: [cand("Track", artists: ["Florence & The Machine"])]) != nil)
+    }
+
+    @Test func emptyQueryTitleNil() {
+        let q = TrackQuery(artist: "Artist", title: " (Original Mix) ", duration: nil)
+        #expect(m.best(q, in: [cand("Track")]) == nil)
+    }
+
+    @Test func candidateWithoutArtistsNeedsNearExactTitle() {
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
+        #expect(m.best(q, in: [cand("Track", artists: [])]) != nil)
+        #expect(m.best(q, in: [cand("Tracks of", artists: [])]) == nil)
     }
 }

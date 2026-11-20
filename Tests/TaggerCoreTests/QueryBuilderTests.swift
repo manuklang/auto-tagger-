@@ -38,4 +38,17 @@ import Testing
             _ = q.title
         }
     }
+
+    @Test func underscoreSeparatedFilename() {
+        let q = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/Artist_-_Title.mp3"), duration: nil)
+        #expect(q.artist == "Artist")
+        #expect(q.title == "Title")
+    }
+
+    @Test func titleNeverEmpty() {
+        for name in ["", ".mp3", " - .mp3", "01 - .mp3", "-.mp3", "01.mp3"] {
+            let q = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/\(name)"), duration: nil)
+            #expect(!q.title.isEmpty, "name: \(name)")
+        }
+    }
 }
