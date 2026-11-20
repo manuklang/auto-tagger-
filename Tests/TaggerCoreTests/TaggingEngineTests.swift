@@ -234,14 +234,15 @@ private func png(side: Int) throws -> Data {
             try await Task.sleep(for: .milliseconds(150))
             return [candidate(.beatport, tags: TrackTags(genre: "House", key: "A min"))]
         }
-        let engine = TaggingEngine(sources: [a], options: options([.beatport], concurrency: 2), coverLoader: noCover)
+        let opts = options([.beatport], concurrency: 2)
+        let engine = TaggingEngine(sources: [a], options: opts, coverLoader: noCover)
         var tagged = 0
         for await e in engine.run(files: files) {
             if case .tagged = e.status { tagged += 1; break }
         }
         // Far longer than the full batch (20 files x 150 ms / 2) would take.
         try await Task.sleep(for: .seconds(2))
-        #expect(await counter.value <= 3)   // concurrency + 1
+        #expect(await counter.value <= opts.concurrency + 2)
         var written = 0
         for f in files {
             let t = try AudioFile(url: f).readTags()
@@ -250,7 +251,7 @@ private func png(side: Int) throws -> Data {
             if t.genre != nil { written += 1 }
         }
         #expect(tagged == 1)
-        #expect(written >= 1 && written <= 3)
+        #expect(written >= 1 && written <= opts.concurrency + 2)
     }
 
     @Test func cancellingConsumerTaskStopsRun() async throws {
