@@ -1,0 +1,41 @@
+import Foundation
+import Testing
+@testable import TaggerCore
+
+@Suite struct QueryBuilderTests {
+    @Test func usesTagsWhenPresent() {
+        let q = QueryBuilder.query(tags: TrackTags(title: "Halo", artist: "Beyoncé"),
+                                   fileURL: URL(fileURLWithPath: "/x/ignored.mp3"), duration: 215)
+        #expect(q.artist == "Beyoncé")
+        #expect(q.title == "Halo")
+        #expect(q.duration == 215)
+    }
+
+    @Test func parsesFilenameWhenNoTags() {
+        let q = QueryBuilder.query(tags: TrackTags(),
+                                   fileURL: URL(fileURLWithPath: "/x/01 - Artist - Title (Extended Mix).mp3"), duration: nil)
+        #expect(q.artist == "Artist")
+        #expect(q.title == "Title (Extended Mix)")
+        #expect(q.duration == nil)
+    }
+
+    @Test func filenameWithoutSeparatorIsTitleOnly() {
+        let q = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/weird_name.flac"), duration: nil)
+        #expect(q.artist == nil)
+        #expect(q.title == "weird name")
+    }
+
+    @Test func emptyTagsAreTreatedAsMissing() {
+        let q = QueryBuilder.query(tags: TrackTags(title: "  ", artist: ""),
+                                   fileURL: URL(fileURLWithPath: "/x/A - B.wav"), duration: nil)
+        #expect(q.artist == "A")
+        #expect(q.title == "B")
+    }
+
+    @Test func degenerateFilenamesDoNotCrash() {
+        for name in ["", ".mp3", " - .mp3", "01 - .mp3", "-.mp3"] {
+            let q = QueryBuilder.query(tags: TrackTags(), fileURL: URL(fileURLWithPath: "/x/\(name)"), duration: nil)
+            _ = q.title
+        }
+    }
+}
