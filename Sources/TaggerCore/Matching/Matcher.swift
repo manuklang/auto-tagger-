@@ -63,7 +63,9 @@ public struct Matcher: Sendable {
     }
 
     private static func comparisonTitle(_ c: TrackCandidate) -> String {
-        guard let mix = c.mix, !mix.isEmpty else { return c.title }
+        guard var mix = c.mix?.trimmingCharacters(in: .whitespaces), !mix.isEmpty else { return c.title }
+        // Platforms like Beatport deliver bare "Extended" / "Original": same as "Extended Mix" / "Original Mix".
+        if ["extended", "original", "radio", "club", "dub"].contains(mix.lowercased()) { mix += " Mix" }
         if Normalize.mix(c.title) != nil { return c.title }
         if c.title.lowercased().contains(mix.lowercased()) { return c.title }
         return "\(c.title) (\(mix))"

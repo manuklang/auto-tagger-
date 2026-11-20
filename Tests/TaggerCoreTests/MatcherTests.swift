@@ -44,6 +44,31 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
         #expect(m.score(q, orig) >= 0.85)
     }
 
+    @Test func flipIsAnExplicitMix() {
+        #expect(Normalize.mix("Losing It (ELEVATD Flip)") == "elevatd flip")
+        #expect(Normalize.mix("Track (Foo RMX)") == "foo rmx")
+        #expect(Normalize.mix("Track (Refix)") == "refix")
+        #expect(Normalize.mix("Track (Mashup)") == "mashup")
+        let q = TrackQuery(artist: "Fisher", title: "Losing It", duration: nil)
+        #expect(m.best(q, in: [cand("Losing It", mix: "ELEVATD FLIP", artists: ["Fisher"])]) == nil)
+        #expect(m.best(q, in: [cand("Losing It (ELEVATD Flip)", artists: ["Fisher"])]) == nil)
+    }
+
+    @Test func bareExtendedMixFieldEqualsExtendedMix() {
+        let q = TrackQuery(artist: "Artist", title: "Track (Extended Mix)", duration: nil)
+        let bare = cand("Track", mix: "Extended")
+        let full = cand("Track", mix: "Extended Mix")
+        #expect(m.score(q, bare) == m.score(q, full))
+        #expect(m.score(q, bare) > m.score(q, cand("Track")) )
+    }
+
+    @Test func bareOriginalMixFieldIsNeutral() throws {
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
+        let c = cand("Track", mix: "Original")
+        #expect(m.score(q, c) == m.score(q, cand("Track", mix: "Original Mix")))
+        #expect(m.best(q, in: [c])?.id == c.id)
+    }
+
     @Test func titleWithMixInTitleField() throws {
         let orig = cand("Track (Original Mix)")
         let dub = cand("Track (Dub Mix)")
