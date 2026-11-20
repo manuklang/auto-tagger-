@@ -6,13 +6,9 @@ import TaggerCore
 /// the Discogs token and Spotify keys live only in the Keychain.
 @Observable @MainActor
 final class AppSettings {
-    static let defaultOrder: [PlatformID] = [
-        .beatport, .traxsource, .beatsource, .juno, .discogs, .bandcamp, .spotify, .deezer, .itunes, .musicbrainz,
-    ]
-    /// Beatsource is off by default: its catalogue now lives on Beatport.
-    static let defaultEnabled: Set<PlatformID> = Set(PlatformID.allCases).subtracting([.beatsource])
-    static let defaultOptions = TaggingOptions(platforms: defaultOrder.filter { defaultEnabled.contains($0) },
-                                               fields: Set(TagField.allCases))
+    static let defaultOrder = SettingsStore.defaultOrder
+    static let defaultEnabled = SettingsStore.defaultEnabled
+    static let defaultOptions = SettingsStore.defaultOptions
 
     private static let storageKey = "settings.v1"
 
@@ -25,24 +21,15 @@ final class AppSettings {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let usesKeychain: Bool
 
-    private struct Stored: Codable {
-        var options: TaggingOptions
-        var platformOrder: [PlatformID]
-        var enabled: Set<PlatformID>
-        var hasSeenBackupWarning: Bool
-    }
-
     /// `usesKeychain: false` keeps credentials in memory only (for tests/previews).
     init(defaults: UserDefaults = .standard, usesKeychain: Bool = true) {
         self.defaults = defaults
         self.usesKeychain = usesKeychain
-        let stored = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
-        options = stored?.options ?? Self.defaultOptions
-        // Keep the saved order but append platforms added in later versions.
-        let order = (stored?.platformOrder ?? Self.defaultOrder).filter { PlatformID.allCases.contains($0) }
-        platformOrder = order + Self.defaultOrder.filter { !order.contains($0) }
-        enabled = stored?.enabled ?? Self.defaultEnabled
-        hasSeenBackupWarning = stored?.hasSeenBackupWarning ?? false
+        let stored = SettingsStore.decode(defaults.data(forKey: Self.storageKey))
+        options = stored.options
+        platformOrder = stored.platformOrder
+        enabled = stored.enabled
+        hasSeenBackupWarning = stored.hasSeenBackupWarning
         credentials = usesKeychain
             ? Credentials(discogsToken: Keychain.get(account: "discogsToken"),
                           spotifyClientID: Keychain.get(account: "spotifyClientID"),
@@ -73,9 +60,9 @@ final class AppSettings {
     }
 
     private func save() {
-        let stored = Stored(options: options, platformOrder: platformOrder, enabled: enabled,
-                            hasSeenBackupWarning: hasSeenBackupWarning)
-        if let data = try? JSONEncoder().encode(stored) { defaults.set(data, forKey: Self.storageKey) }
+        let stored = SettingsStore.Snapshot(options: options, platformOrder: platformOrder, enabled: enabled,
+                                            hasSeenBackupWarning: hasSeenBackupWarning)
+        if let data = SettingsStore.encode(stored) { defaults.set(data, forKey: Self.storageKey) }
     }
 
     private func storeCredentials(_ old: Credentials) {

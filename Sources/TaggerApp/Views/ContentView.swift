@@ -8,6 +8,7 @@ struct ContentView: View {
     @ViewState private var showsInspector = true
     @ViewState private var showsImporter = false
     @ViewState private var showsBackupWarning = false
+    @ViewState private var importError: String?
 
     var body: some View {
         NavigationSplitView {
@@ -24,7 +25,15 @@ struct ContentView: View {
         .toolbar { toolbar }
         .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.audio, .folder],
                       allowsMultipleSelection: true) { result in
-            if case let .success(urls) = result { library.add(urls) }
+            switch result {
+            case let .success(urls): library.add(urls)
+            case let .failure(error): importError = error.localizedDescription
+            }
+        }
+        .alert("Dateien konnten nicht hinzugefügt werden", isPresented: importErrorShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importError ?? "")
         }
         .sheet(isPresented: $showsBackupWarning) {
             BackupWarning()
@@ -32,6 +41,10 @@ struct ContentView: View {
         .onAppear {
             if !settings.hasSeenBackupWarning { showsBackupWarning = true }
         }
+    }
+
+    private var importErrorShown: Binding<Bool> {
+        Binding { importError != nil } set: { if !$0 { importError = nil } }
     }
 
     // MARK: - Detail
@@ -80,6 +93,13 @@ struct ContentView: View {
         }
     }
 
+    private var taggenHelp: String {
+        if library.isAdding { return "Dateien werden noch hinzugefügt" }
+        if settings.activePlatforms.isEmpty { return "Keine Plattform aktiv" }
+        if settings.options.fields.isEmpty { return "Kein Feld ausgewählt" }
+        return "Alle Dateien taggen"
+    }
+
     @ViewBuilder
     private var primaryButton: some View {
         if library.isRunning {
@@ -89,8 +109,9 @@ struct ContentView: View {
         } else {
             Button("Taggen", systemImage: "play.fill") { library.start(settings: settings) }
                 .buttonStyle(.glassProminent)
-                .disabled(library.rows.isEmpty || settings.activePlatforms.isEmpty)
-                .help(settings.activePlatforms.isEmpty ? "Keine Plattform aktiv" : "Alle Dateien taggen")
+                .disabled(library.rows.isEmpty || library.isAdding || settings.activePlatforms.isEmpty
+                          || settings.options.fields.isEmpty)
+                .help(taggenHelp)
         }
     }
 }
