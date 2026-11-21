@@ -99,13 +99,48 @@ private func png(side: Int) throws -> Data {
         #expect(try AudioFile(url: url).readTags().genre == "House")
     }
 
-    @Test func allPlatformsErroringIsNotFoundNotFailed() async throws {
+    @Test func allPlatformsErroringIsFailedNotNotFound() async throws {
         let url = try taggedFile()
         let a = StubSource(id: .beatport) { _ in throw HTTPError.status(500) }
-        let engine = TaggingEngine(sources: [a], options: options([.beatport]), coverLoader: noCover)
+        let b = StubSource(id: .deezer) { _ in throw HTTPError.transport("offline") }
+        let engine = TaggingEngine(sources: [a, b], options: options([.beatport, .deezer]), coverLoader: noCover)
+        let t = try #require(terminal(await collect(engine, [url]), url))
+        #expect(t.status == .failed("Alle Plattformen fehlgeschlagen"))
+        #expect(t.platformErrors[.beatport] == "HTTP 500")
+    }
+
+    @Test func someErrorsWithoutMatchStaysNotFound() async throws {
+        let url = try taggedFile()
+        let a = StubSource(id: .beatport) { _ in throw HTTPError.status(500) }
+        let b = StubSource(id: .deezer) { _ in [] }
+        let engine = TaggingEngine(sources: [a, b], options: options([.beatport, .deezer]), coverLoader: noCover)
         let t = try #require(terminal(await collect(engine, [url]), url))
         #expect(t.status == .notFound)
         #expect(t.platformErrors[.beatport] == "HTTP 500")
+    }
+
+    @Test func blockedPlatformIsSkippedForRestOfRun() async throws {
+        let files = try (0..<10).map { _ in try taggedFile() }
+        let counter = Counter()
+        let blocked = StubSource(id: .beatport) { _ in
+            await counter.increment()
+            throw PlatformError.unexpectedFormat("blocked")
+        }
+        let b = StubSource(id: .deezer) { _ in [candidate(.deezer, tags: TrackTags(genre: "House"))] }
+        let engine = TaggingEngine(sources: [blocked, b], options: options([.beatport, .deezer], concurrency: 1),
+                                   coverLoader: noCover)
+        let events = await collect(engine, files)
+        #expect(await counter.value == 1)
+        for f in files { #expect(terminal(events, f)?.status == .tagged(.deezer)) }
+        #expect(terminal(events, files[0])?.platformErrors[.beatport] == "blocked")
+    }
+
+    @Test func blockedEverywhereAcrossRunIsFailedForLaterFilesToo() async throws {
+        let files = try (0..<3).map { _ in try taggedFile() }
+        let a = StubSource(id: .beatport) { _ in throw PlatformError.unexpectedFormat("blocked") }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], concurrency: 1), coverLoader: noCover)
+        let events = await collect(engine, files)
+        for f in files { #expect(terminal(events, f)?.status == .failed("Alle Plattformen fehlgeschlagen")) }
     }
 
     @Test func noMatchIsNotFound() async throws {

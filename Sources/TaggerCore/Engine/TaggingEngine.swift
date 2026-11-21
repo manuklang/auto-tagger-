@@ -22,6 +22,7 @@ public final class TaggingEngine: Sendable {
 
     public func run(files: [URL]) -> AsyncStream<TaggingEvent> {
         AsyncStream { continuation in
+            let blocked = BlockedPlatforms()
             let task = Task {
                 let limit = max(1, options.concurrency)
                 await withTaskGroup(of: Void.self) { group in
@@ -30,7 +31,7 @@ public final class TaggingEngine: Sendable {
                         if Task.isCancelled { break }
                         if running >= limit { await group.next(); running -= 1 }
                         if Task.isCancelled { break }
-                        group.addTask { await self.process(file, continuation: continuation) }
+                        group.addTask { await self.process(file, blocked: blocked, continuation: continuation) }
                         running += 1
                     }
                     await group.waitForAll()
@@ -43,14 +44,15 @@ public final class TaggingEngine: Sendable {
 
     // MARK: - Per file
 
-    private func process(_ file: URL, continuation: AsyncStream<TaggingEvent>.Continuation) async {
+    private func process(_ file: URL, blocked: BlockedPlatforms,
+                         continuation: AsyncStream<TaggingEvent>.Continuation) async {
         continuation.yield(TaggingEvent(file: file, status: .running))
-        guard let event = await tag(file), !Task.isCancelled else { return }
+        guard let event = await tag(file, blocked: blocked), !Task.isCancelled else { return }
         continuation.yield(event)
     }
 
     /// nil = cancelled before writing.
-    private func tag(_ file: URL) async -> TaggingEvent? {
+    private func tag(_ file: URL, blocked: BlockedPlatforms) async -> TaggingEvent? {
         let audio: AudioFile
         let existing: TrackTags
         do {
@@ -65,9 +67,12 @@ public final class TaggingEngine: Sendable {
         let matcher = Matcher(threshold: options.threshold, durationTolerance: options.durationTolerance)
 
         var errors: [PlatformID: String] = [:]
+        var failedCount = 0
         let ordered = options.platforms.compactMap { id in sources.first { $0.id == id } }
         for source in ordered {
             if Task.isCancelled { return nil }
+            // Blocked earlier in this run (bot protection): don't hammer it again for every file.
+            if await blocked.contains(source.id) { failedCount += 1; continue }
             let found: TrackCandidate
             do {
                 guard let hit = matcher.best(query, in: try await source.search(query)) else { continue }
@@ -76,6 +81,8 @@ public final class TaggingEngine: Sendable {
                 return nil
             } catch {
                 errors[source.id] = Self.describe(error)
+                failedCount += 1
+                if case PlatformError.unexpectedFormat("blocked") = error { await blocked.insert(source.id) }
                 continue
             }
 
@@ -121,6 +128,10 @@ public final class TaggingEngine: Sendable {
                 }
             }
             return TaggingEvent(file: file, status: .tagged(source.id), platformErrors: errors)
+        }
+        // Every platform failed (offline, blocked, ...): that is not "not found".
+        if !ordered.isEmpty, failedCount == ordered.count {
+            return TaggingEvent(file: file, status: .failed("Alle Plattformen fehlgeschlagen"), platformErrors: errors)
         }
         return TaggingEvent(file: file, status: .notFound, platformErrors: errors)
     }
@@ -196,4 +207,11 @@ public final class TaggingEngine: Sendable {
         let seconds = time.seconds
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
+}
+
+/// Platforms that answered with a bot challenge during the current run.
+private actor BlockedPlatforms {
+    private var ids = Set<PlatformID>()
+    func contains(_ id: PlatformID) -> Bool { ids.contains(id) }
+    func insert(_ id: PlatformID) { ids.insert(id) }
 }
