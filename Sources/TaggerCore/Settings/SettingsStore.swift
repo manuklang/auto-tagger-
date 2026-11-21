@@ -78,10 +78,10 @@ public enum SettingsStore {
             options.fields = Set(fields.compactMap { ($0 as? String).flatMap(TagField.init(rawValue:)) })
         }
         if let b = o["onlyFillEmpty"] as? Bool { options.onlyFillEmpty = b }
-        if let t = o["threshold"] as? Double { options.threshold = t }
+        if let t = o["threshold"] as? Double, t.isFinite { options.threshold = min(1.0, max(0.75, t)) }
         if let d = o["durationTolerance"] as? Double { options.durationTolerance = d }
         if let k = (o["keyFormat"] as? String).flatMap(KeyFormat.init(rawValue:)) { options.keyFormat = k }
-        if let c = o["concurrency"] as? Int, c > 0 { options.concurrency = c }
+        if let c = o["concurrency"] as? Int { options.concurrency = min(8, max(1, c)) }
         return options
     }
 }

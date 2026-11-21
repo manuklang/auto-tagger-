@@ -4,10 +4,11 @@ public enum QueryBuilder {
     public static func query(tags: TrackTags, fileURL: URL, duration: TimeInterval?) -> TrackQuery {
         let tagTitle = nonEmpty(tags.title)
         let tagArtist = nonEmpty(tags.artist)
-        if let tagTitle {
-            return TrackQuery(artist: tagArtist, title: tagTitle, duration: duration)
-        }
         let parsed = parseFilename(fileURL)
+        if let tagTitle {
+            // No artist tag: an "Artist - Title" filename supplies it (title still comes from the tag).
+            return TrackQuery(artist: tagArtist ?? parsed.artist, title: tagTitle, duration: duration)
+        }
         var title = parsed.title
         if title.isEmpty {
             title = fileURL.deletingPathExtension().lastPathComponent.trimmingCharacters(in: .whitespaces)

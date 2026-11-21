@@ -31,16 +31,16 @@ public struct Matcher: Sendable {
         guard let delta = Self.mixAdjustment(query: qMix, candidate: cMix) else { return 0 }
 
         let queryArtists = q.artist.map(Normalize.splitArtists) ?? []
-        if queryArtists.isEmpty {
-            // Title-only: no mix bonus, penalties still apply.
-            return titleScore + min(0, delta)
-        }
         let candArtists = c.artists.flatMap(Normalize.splitArtists)
-        if candArtists.isEmpty {
-            guard titleScore >= 0.95 else { return 0 }
+        if queryArtists.isEmpty || candArtists.isEmpty {
+            // Without artists on either side only an exact base title with matching, known durations counts:
+            // a bare title ("Intro") says nothing about which release is meant.
+            guard qBase == cBase, let qd = q.duration, let cd = c.duration, abs(qd - cd) <= 3 else { return 0 }
             return titleScore + min(0, delta)
         }
         let artist = Self.artistScore(queryArtists, candArtists)
+        // Never accept a candidate whose artist has nothing in common, however loose the threshold.
+        guard artist > 0 else { return 0 }
         return 0.6 * titleScore + 0.4 * artist + delta
     }
 

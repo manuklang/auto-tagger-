@@ -112,8 +112,35 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
     }
 
     @Test func titleOnlyQuery() {
-        let q = TrackQuery(artist: nil, title: "Track", duration: nil)
-        #expect(m.best(q, in: [cand("Track", artists: ["Whoever"])]) != nil)
+        // Title-only needs exact base title AND known durations within 3 s (I1).
+        let q = TrackQuery(artist: nil, title: "Track", duration: 300)
+        #expect(m.best(q, in: [cand("Track", artists: ["Whoever"], duration: 301)]) != nil)
+    }
+
+    @Test func titleOnlyWithoutDurationsIsRejected() {
+        let q = TrackQuery(artist: nil, title: "Intro", duration: nil)
+        #expect(m.best(q, in: [cand("Intro", artists: ["Anyone"])]) == nil)
+        let qd = TrackQuery(artist: nil, title: "Intro", duration: 120)
+        #expect(m.best(qd, in: [cand("Intro", artists: ["Anyone"])]) == nil)          // candidate duration unknown
+        let q2 = TrackQuery(artist: nil, title: "Intro", duration: nil)
+        #expect(m.best(q2, in: [cand("Intro", artists: ["Anyone"], duration: 120)]) == nil)  // query duration unknown
+    }
+
+    @Test func titleOnlyDurationWindow() {
+        let q = TrackQuery(artist: nil, title: "Intro", duration: 120)
+        #expect(m.best(q, in: [cand("Intro", artists: ["Anyone"], duration: 121)]) != nil)
+        #expect(m.best(q, in: [cand("Intro", artists: ["Anyone"], duration: 130)]) == nil)
+    }
+
+    @Test func titleOnlyRequiresExactTitle() {
+        let q = TrackQuery(artist: nil, title: "Intro", duration: 120)
+        #expect(m.best(q, in: [cand("Intros", artists: ["Anyone"], duration: 120)]) == nil)
+    }
+
+    @Test func zeroArtistSimilarityIsRejectedEvenWithLooseThreshold() {
+        let loose = Matcher(threshold: 0.6)
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
+        #expect(loose.best(q, in: [cand("Track", artists: ["Completely Other Person"])]) == nil)
     }
 
     @Test func wrongMixAloneIsRejected() {
@@ -174,10 +201,12 @@ private func cand(_ title: String, mix: String? = nil, artists: [String] = ["Art
         #expect(m.best(q, in: [cand("Track")]) == nil)
     }
 
-    @Test func candidateWithoutArtistsNeedsNearExactTitle() {
-        let q = TrackQuery(artist: "Artist", title: "Track", duration: nil)
-        #expect(m.best(q, in: [cand("Track", artists: [])]) != nil)
-        #expect(m.best(q, in: [cand("Tracks of", artists: [])]) == nil)
+    @Test func candidateWithoutArtistsNeedsExactTitleAndDurations() {
+        let q = TrackQuery(artist: "Artist", title: "Track", duration: 300)
+        #expect(m.best(q, in: [cand("Track", artists: [], duration: 301)]) != nil)
+        #expect(m.best(q, in: [cand("Track", artists: [], duration: 310)]) == nil)
+        #expect(m.best(q, in: [cand("Track", artists: [])]) == nil)
+        #expect(m.best(q, in: [cand("Tracks of", artists: [], duration: 300)]) == nil)
     }
 }
 

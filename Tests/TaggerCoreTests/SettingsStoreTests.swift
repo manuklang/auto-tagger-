@@ -16,10 +16,22 @@ import Testing
         }
     }
 
+    @Test func thresholdAndConcurrencyAreClamped() {
+        let low = SettingsStore.decode(data(#"{"options": {"threshold": 0.1, "concurrency": 100}}"#))
+        #expect(low.options.threshold == 0.75)
+        #expect(low.options.concurrency == 8)
+        let high = SettingsStore.decode(data(#"{"options": {"threshold": 7, "concurrency": 0}}"#))
+        #expect(high.options.threshold == 1.0)
+        #expect(high.options.concurrency == 1)
+        let neg = SettingsStore.decode(data(#"{"options": {"threshold": -1, "concurrency": -3}}"#))
+        #expect(neg.options.threshold == 0.75)
+        #expect(neg.options.concurrency == 1)
+    }
+
     @Test func missingFieldKeepsOthers() {
-        let s = SettingsStore.decode(data(#"{"hasSeenBackupWarning": true, "options": {"threshold": 0.7, "onlyFillEmpty": true}}"#))
+        let s = SettingsStore.decode(data(#"{"hasSeenBackupWarning": true, "options": {"threshold": 0.8, "onlyFillEmpty": true}}"#))
         #expect(s.hasSeenBackupWarning == true)
-        #expect(s.options.threshold == 0.7)
+        #expect(s.options.threshold == 0.8)
         #expect(s.options.onlyFillEmpty == true)
         // Missing option fields and missing top-level fields fall back individually.
         #expect(s.options.keyFormat == .original)

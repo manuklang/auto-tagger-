@@ -27,7 +27,7 @@ struct OptionsInspector: View {
                 Toggle("Nur leere Felder füllen", isOn: $settings.options.onlyFillEmpty)
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Strenge", value: settings.options.threshold.formatted(.percent.precision(.fractionLength(0))))
-                    Slider(value: $settings.options.threshold, in: 0.6...1.0, step: 0.01) {
+                    Slider(value: $settings.options.threshold, in: 0.75...1.0, step: 0.01) {
                         Text("Strenge")
                     } minimumValueLabel: {
                         Text("locker")

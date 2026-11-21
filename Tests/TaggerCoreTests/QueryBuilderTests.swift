@@ -60,4 +60,20 @@ import Testing
         #expect(b.artist == nil)
         #expect(b.title == "Title")
     }
+
+    @Test func emptyArtistTagFallsBackToFilenameArtist() {
+        let q = QueryBuilder.query(tags: TrackTags(title: "Losing It", artist: ""),
+                                   fileURL: URL(fileURLWithPath: "/x/Fisher - Losing It.mp3"), duration: nil)
+        #expect(q.artist == "Fisher")
+        #expect(q.title == "Losing It")
+        let q2 = QueryBuilder.query(tags: TrackTags(title: "Losing It"),
+                                    fileURL: URL(fileURLWithPath: "/x/Fisher - Losing It.mp3"), duration: nil)
+        #expect(q2.artist == "Fisher")
+    }
+
+    @Test func titleTagWithNoArtistAnywhereStaysArtistless() {
+        let q = QueryBuilder.query(tags: TrackTags(title: "Intro"),
+                                   fileURL: URL(fileURLWithPath: "/x/track01.mp3"), duration: nil)
+        #expect(q.artist == nil)
+    }
 }
