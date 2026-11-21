@@ -37,13 +37,12 @@ final class LibraryModel {
     /// Files in the current (or last) run; 0 when nothing ran yet.
     var runTotal = 0
     var counts: (done: Int, found: Int, notFound: Int, failed: Int) = (0, 0, 0, 0)
-    /// Whether the floating progress bar is shown (running, or shortly after finishing).
+    /// Whether the floating progress bar is shown (while running, and after finishing until the next add/clear/start).
     var showsProgress = false
     /// Last error per platform from the most recent run ("blocked" = bot protection).
     var platformErrors: [PlatformID: String] = [:]
 
     @ObservationIgnored private var runTask: Task<Void, Never>?
-    @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var index: [URL: Int] = [:]
 
     // MARK: - Files
@@ -52,6 +51,7 @@ final class LibraryModel {
     func add(_ urls: [URL]) {
         guard !isRunning, !urls.isEmpty else { return }
         isAdding = true
+        withAnimation(.smooth) { showsProgress = false }
         let known = Set(index.keys)
         Task {
             let newRows = await Task.detached(priority: .userInitiated) { () -> [FileRow] in
@@ -95,7 +95,6 @@ final class LibraryModel {
         }
         let files = targets.map { rows[$0].id }
 
-        hideTask?.cancel()
         runTotal = files.count
         counts = (0, 0, 0, 0)
         platformErrors = [:]
@@ -146,11 +145,6 @@ final class LibraryModel {
         }
         isRunning = false
         runTask = nil
-        hideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            withAnimation(.smooth) { self?.showsProgress = false }
-        }
     }
 
     // MARK: - Cover
