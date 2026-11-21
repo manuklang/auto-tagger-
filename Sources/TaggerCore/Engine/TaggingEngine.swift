@@ -79,7 +79,7 @@ public final class TaggingEngine: Sendable {
                 continue
             }
 
-            var foundTags = found.tags
+            var foundTags = Self.sanitized(found.tags)
             if options.keyFormat == .camelot, let key = foundTags.key, let camelot = MusicalKey.camelot(from: key) {
                 foundTags.key = camelot
             }
@@ -157,6 +157,19 @@ public final class TaggingEngine: Sendable {
     }
 
     // MARK: - Helpers
+
+    /// Last line of defence for numeric tags: a malformed track number or BPM from any source is dropped
+    /// (merge only writes non-nil values), so it can never replace or delete the numeric tag in the file.
+    static func sanitized(_ tags: TrackTags) -> TrackTags {
+        var t = tags
+        t.trackNumber = PlatformSupport.trackNumber(t.trackNumber)
+        if let bpm = t.bpm?.trimmingCharacters(in: .whitespaces), let v = Double(bpm), v.isFinite, v > 0 {
+            t.bpm = bpm
+        } else {
+            t.bpm = nil
+        }
+        return t
+    }
 
     static func describe(_ error: Error) -> String {
         switch error {

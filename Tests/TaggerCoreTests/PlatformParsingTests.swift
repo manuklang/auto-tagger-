@@ -225,6 +225,21 @@ private func htmlFixture(_ name: String) throws -> Data {
         #expect(cands.map(\.title) == ["One"])
         #expect(cands[0].artists == ["X"])
         #expect(cands[0].duration == nil)
+        #expect(cands[0].tags.trackNumber == nil)   // vinyl position "A1" is not a numeric track number
+    }
+
+    @Test func discogsVinylPositionsAreNotTrackNumbers() throws {
+        let json = #"{"id":1,"artists":[{"name":"Fisher"}],"tracklist":[{"position":"A1","type_":"track","title":"Losing It","duration":"4:08"}]}"#
+        var base = try DiscogsSource.parseSearch(fixture("discogs-search"))[0]
+        base.title = "Losing It"
+        let c = try DiscogsSource.parseDetail(Data(json.utf8), into: base)
+        #expect(c.title == "Losing It")
+        #expect(c.tags.trackNumber == nil)
+        for (pos, expected) in [("3", "3"), ("3/12", "3/12"), ("1-2", nil), ("", nil), ("B", nil)] as [(String, String?)] {
+            let j = #"{"id":1,"artists":[{"name":"Fisher"}],"tracklist":[{"position":"\#(pos)","type_":"track","title":"Losing It"}]}"#
+            #expect(try DiscogsSource.parseDetail(Data(j.utf8), into: base).tags.trackNumber == expected, "pos \(pos)")
+            #expect(try DiscogsSource.candidates(fromRelease: Data(j.utf8))[0].tags.trackNumber == expected, "pos \(pos)")
+        }
     }
 
     // MARK: Deezer fallback

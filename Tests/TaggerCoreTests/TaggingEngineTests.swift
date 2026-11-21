@@ -172,6 +172,34 @@ private func png(side: Int) throws -> Data {
         #expect(back.key == "C")
     }
 
+    @Test func malformedTrackNumberAndBpmNeverOverwriteExisting() async throws {
+        let url = try taggedFile(extra: TrackTags(bpm: "120", trackNumber: "5"))
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(genre: "House", bpm: "n/a", trackNumber: "A1"))]
+        }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .bpm, .trackNumber]),
+                                   coverLoader: noCover)
+        let t = try #require(terminal(await collect(engine, [url]), url))
+        #expect(t.status == .tagged(.beatport))
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.genre == "House")
+        #expect(back.bpm == "120")
+        #expect(back.trackNumber == "5")
+    }
+
+    @Test func wellFormedTrackNumberAndBpmAreWritten() async throws {
+        let url = try taggedFile(extra: TrackTags(bpm: "120", trackNumber: "5"))
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(bpm: "124.5", trackNumber: "3/12"))]
+        }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.bpm, .trackNumber]),
+                                   coverLoader: noCover)
+        _ = await collect(engine, [url])
+        let back = try AudioFile(url: url).readTags()
+        #expect(back.bpm == "124.5")
+        #expect(back.trackNumber == "3/12")
+    }
+
     @Test func coverOnlyIfLarger() async throws {
         let big = try png(side: 1000), small = try png(side: 500)
         let coverURL = URL(string: "https://example.com/c.png")!

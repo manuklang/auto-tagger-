@@ -38,6 +38,12 @@ enum PlatformSupport {
         return t
     }
 
+    /// A track number TagLib stores as a number: "3" or "3/12". Vinyl positions ("A1", "1-2") are rejected.
+    static func trackNumber(_ s: String?) -> String? {
+        guard let t = nonEmpty(s), t.range(of: "^\\d+(/\\d+)?$", options: .regularExpression) != nil else { return nil }
+        return t
+    }
+
     /// Accepts `YYYY`, `YYYY-MM`, `YYYY-MM-DD` and ISO timestamps; strips Discogs-style `-00` parts.
     /// Returns nil for anything else.
     static func date(_ raw: String?) -> String? {

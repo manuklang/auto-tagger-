@@ -119,7 +119,7 @@ public struct DiscogsSource: PlatformSource {
         c.title = track.title
         c.tags.title = track.title
         c.mix = nil
-        if let pos = PlatformSupport.nonEmpty(track.position) { c.tags.trackNumber = pos }
+        c.tags.trackNumber = PlatformSupport.trackNumber(track.position)
         if let d = track.duration.flatMap(parseDuration) { c.duration = d }
         let trackArtists = (track.artists ?? []).map { PlatformSupport.discogsName($0.name) }.filter { !$0.isEmpty }
         if !trackArtists.isEmpty { c.artists = trackArtists; c.tags.artist = PlatformSupport.joinArtists(trackArtists) }
@@ -149,7 +149,7 @@ public struct DiscogsSource: PlatformSource {
             tags.genre = PlatformSupport.nonEmpty(r.genres?.joined(separator: ", "))
             tags.style = PlatformSupport.nonEmpty(r.styles?.joined(separator: ", "))
             tags.releaseDate = PlatformSupport.date(r.released)
-            tags.trackNumber = PlatformSupport.nonEmpty(t.position)
+            tags.trackNumber = PlatformSupport.trackNumber(t.position)
             tags.url = page
             return TrackCandidate(
                 platform: .discogs, id: "\(r.id.map(String.init) ?? "release")#\(i + 1)", tags: tags,
