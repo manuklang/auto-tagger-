@@ -21,10 +21,17 @@ char *ctl_get(ctl_handle *handle, const char *key);
 /// Sets a property; a NULL value removes it. Other properties are left untouched.
 void ctl_set(ctl_handle *handle, const char *key, const char *value);
 
-/// Returns the first embedded picture as a malloc'd buffer (caller frees), or NULL.
+/// Returns the front-cover picture if present, else the first embedded picture, as a malloc'd buffer (caller frees), or NULL.
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len);
 
-/// Replaces embedded pictures with a single front cover; data == NULL or len == 0 removes them.
+/// Adds a picture of the given type name (e.g. "Back Cover") without touching other pictures.
+void ctl_add_picture(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime, const char *type);
+
+/// Number of embedded pictures with the given type name.
+int ctl_picture_count(ctl_handle *handle, const char *type);
+
+/// Replaces only the front-cover picture (other pictures are kept); data == NULL or len == 0 removes
+/// just the front cover.
 void ctl_set_cover(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime);
 
 /// Audio length in milliseconds, or -1 when the file has no audio properties.

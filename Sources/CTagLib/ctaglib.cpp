@@ -8,6 +8,9 @@
 #include <taglib/tstringlist.h>
 #include <taglib/tbytevector.h>
 #include <taglib/audioproperties.h>
+#include <taglib/mpegfile.h>
+#include <taglib/id3v2tag.h>
+#include <taglib/id3v2header.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -62,12 +65,23 @@ void ctl_set(ctl_handle *handle, const char *key, const char *value) {
     handle->ref.file()->setProperties(props);
 }
 
+static const TagLib::String kFrontCover("Front Cover");
+
+static bool is_front_cover(const TagLib::VariantMap &pic) {
+    return pic.value("pictureType").toString() == kFrontCover;
+}
+
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len) {
     if (len) *len = 0;
     if (!handle) return nullptr;
     auto pictures = handle->ref.file()->complexProperties("PICTURE");
     if (pictures.isEmpty()) return nullptr;
-    TagLib::ByteVector data = pictures.front().value("data").toByteVector();
+    // Prefer the front cover; otherwise the first picture.
+    const TagLib::VariantMap *chosen = &pictures.front();
+    for (const auto &pic : pictures) {
+        if (is_front_cover(pic)) { chosen = &pic; break; }
+    }
+    TagLib::ByteVector data = chosen->value("data").toByteVector();
     if (data.isEmpty()) return nullptr;
     unsigned char *out = static_cast<unsigned char *>(std::malloc(data.size()));
     if (!out) return nullptr;
@@ -76,21 +90,53 @@ unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len) {
     return out;
 }
 
+static TagLib::VariantMap make_picture(const unsigned char *data, size_t len, const char *mime, const char *type) {
+    TagLib::VariantMap pic;
+    pic["data"] = TagLib::ByteVector(reinterpret_cast<const char *>(data), static_cast<unsigned int>(len));
+    pic["mimeType"] = TagLib::String(mime ? mime : "image/jpeg");
+    pic["pictureType"] = TagLib::String(type ? type : "Front Cover");
+    pic["description"] = TagLib::String("");
+    return pic;
+}
+
+void ctl_add_picture(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime, const char *type) {
+    if (!handle || !data || len == 0) return;
+    auto pictures = handle->ref.file()->complexProperties("PICTURE");
+    pictures.append(make_picture(data, len, mime, type));
+    handle->ref.file()->setComplexProperties("PICTURE", pictures);
+}
+
+int ctl_picture_count(ctl_handle *handle, const char *type) {
+    if (!handle || !type) return 0;
+    TagLib::String t(type, TagLib::String::UTF8);
+    int n = 0;
+    for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
+        if (pic.value("pictureType").toString() == t) n++;
+    }
+    return n;
+}
+
 void ctl_set_cover(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime) {
     if (!handle) return;
+    // Keep every picture that is not the front cover; replace (or remove) only the front cover.
     TagLib::List<TagLib::VariantMap> pictures;
-    if (data && len > 0) {
-        TagLib::VariantMap pic;
-        pic["data"] = TagLib::ByteVector(reinterpret_cast<const char *>(data), static_cast<unsigned int>(len));
-        pic["mimeType"] = TagLib::String(mime ? mime : "image/jpeg");
-        pic["pictureType"] = TagLib::String("Front Cover");
-        pic["description"] = TagLib::String("");
-        pictures.append(pic);
+    for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
+        if (!is_front_cover(pic)) pictures.append(pic);
     }
+    if (data && len > 0) pictures.append(make_picture(data, len, mime, "Front Cover"));
     handle->ref.file()->setComplexProperties("PICTURE", pictures);
 }
 
 bool ctl_save(ctl_handle *handle) {
     if (!handle) return false;
+    if (auto *mpeg = dynamic_cast<TagLib::MPEG::File *>(handle->ref.file())) {
+        // Keep the file's tag layout: same ID3v2 major version (3 or 4; 4 if there was none),
+        // no stripping of other tags, no copying v2 -> v1, and ID3v1 only if one already existed.
+        TagLib::ID3v2::Version version = TagLib::ID3v2::v4;
+        if (mpeg->hasID3v2Tag() && mpeg->ID3v2Tag()->header()->majorVersion() == 3) version = TagLib::ID3v2::v3;
+        int tags = TagLib::MPEG::File::ID3v2;
+        if (mpeg->hasID3v1Tag()) tags |= TagLib::MPEG::File::ID3v1;
+        return mpeg->save(tags, TagLib::MPEG::File::StripNone, version, TagLib::MPEG::File::DoNotDuplicate);
+    }
     return handle->ref.file()->save();
 }
