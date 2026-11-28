@@ -4,10 +4,11 @@ import ImageIO
 
 /// Tags files by querying platforms in priority order; the first good match wins (no merging across platforms).
 ///
+/// The engine only produces proposals (`TagProposal`); it never writes to a file.
+///
 /// Cancellation: terminating the stream (consumer breaks out, or its task is cancelled) cancels the run.
-/// No further files are started. A file that is in flight and has not reached its write step is dropped:
-/// it is not written and emits nothing after its `.running` event. The write itself (a single TagLib
-/// open-set-save with only non-nil values) is never interrupted, so a file is either untouched or fully tagged.
+/// No further files are started. A file that is in flight is dropped: it emits nothing after its
+/// `.running` event.
 public final class TaggingEngine: Sendable {
     private let sources: [PlatformSource]
     private let options: TaggingOptions
@@ -51,7 +52,7 @@ public final class TaggingEngine: Sendable {
         continuation.yield(event)
     }
 
-    /// nil = cancelled before writing.
+    /// nil = cancelled.
     private func tag(_ file: URL, blocked: BlockedPlatforms) async -> TaggingEvent? {
         let audio: AudioFile
         let existing: TrackTags
@@ -112,22 +113,17 @@ public final class TaggingEngine: Sendable {
                 }
             }
 
-            // Everything is fetched; from here on the file is written or not, never interrupted.
+            // Everything is fetched; a cancelled file emits nothing. The engine never writes.
             if Task.isCancelled { return nil }
-            let (merged, toWrite) = Self.merge(existing: existing, found: foundTags, fields: options.fields,
-                                               onlyFillEmpty: options.onlyFillEmpty,
-                                               existingCoverSize: existingCoverSize, newCoverSize: newCoverSize)
-            if !toWrite.isEmpty {
-                guard FileManager.default.isWritableFile(atPath: file.path) else {
-                    return TaggingEvent(file: file, status: .failed("Datei ist schreibgeschützt"), platformErrors: errors)
-                }
-                do {
-                    try audio.write(merged, fields: toWrite)
-                } catch {
-                    return TaggingEvent(file: file, status: .failed("Schreiben fehlgeschlagen"), platformErrors: errors)
-                }
-            }
-            return TaggingEvent(file: file, status: .tagged(source.id), platformErrors: errors)
+            let (_, proposed) = Self.merge(existing: existing, found: foundTags, fields: options.fields,
+                                          onlyFillEmpty: options.onlyFillEmpty,
+                                          existingCoverSize: existingCoverSize, newCoverSize: newCoverSize,
+                                          ignoreCoverSizeRule: options.ignoreCoverSizeRule)
+            // Fields whose value already equals the file's are not changes.
+            let changed = proposed.filter { Self.differs($0, existing: existing, found: foundTags) }
+            let proposal = changed.isEmpty ? nil
+                : TagProposal(file: file, found: foundTags, fields: changed, platform: source.id)
+            return TaggingEvent(file: file, status: .proposed(source.id), platformErrors: errors, proposal: proposal)
         }
         // Every platform failed (offline, blocked, ...): that is not "not found".
         if !ordered.isEmpty, failedCount == ordered.count {
@@ -141,7 +137,8 @@ public final class TaggingEngine: Sendable {
     /// Returns the tags to write and the fields to write. Only fields with a non-nil new value are ever
     /// returned (AudioFile.write would otherwise remove them).
     public static func merge(existing: TrackTags, found: TrackTags, fields: Set<TagField>, onlyFillEmpty: Bool,
-                             existingCoverSize: Int?, newCoverSize: Int?) -> (TrackTags, Set<TagField>) {
+                             existingCoverSize: Int?, newCoverSize: Int?,
+                             ignoreCoverSizeRule: Bool = false) -> (TrackTags, Set<TagField>) {
         var result = existing
         var toWrite = Set<TagField>()
         for field in fields {
@@ -150,8 +147,11 @@ public final class TaggingEngine: Sendable {
                 guard let newCover = found.cover, !newCover.isEmpty, let new = newCoverSize else { continue }
                 if existing.cover != nil {
                     if onlyFillEmpty { continue }
-                    // Replace only with a strictly larger image; unknown existing size never replaces.
-                    guard let old = existingCoverSize, new > old else { continue }
+                    // Replace only with a strictly larger image; unknown existing size never replaces
+                    // (unless the user explicitly lifted the size rule).
+                    if !ignoreCoverSizeRule {
+                        guard let old = existingCoverSize, new > old else { continue }
+                    }
                 }
                 result.cover = newCover
                 toWrite.insert(.cover)
@@ -168,6 +168,12 @@ public final class TaggingEngine: Sendable {
     }
 
     // MARK: - Helpers
+
+    private static func differs(_ field: TagField, existing: TrackTags, found: TrackTags) -> Bool {
+        if field == .cover { return existing.cover != found.cover }
+        func norm(_ v: String?) -> String? { v?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return norm(existing[text: field]) != norm(found[text: field])
+    }
 
     /// Last line of defence for numeric tags: a malformed track number or BPM from any source is dropped
     /// (merge only writes non-nil values), so it can never replace or delete the numeric tag in the file.

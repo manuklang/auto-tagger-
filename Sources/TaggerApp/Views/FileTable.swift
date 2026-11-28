@@ -34,7 +34,7 @@ private struct StatusCell: View {
                 ProgressView().controlSize(.small)
                 Text("läuft")
             }
-        case let .tagged(platform):
+        case let .proposed(platform):
             Label {
                 Text(platform.displayName)
             } icon: {

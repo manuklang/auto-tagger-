@@ -87,7 +87,7 @@ final class LibraryModel {
         guard !sources.isEmpty else { return }
 
         // Files already tagged in this session are skipped; if all are tagged, tag everything again.
-        var targets = rows.indices.filter { if case .tagged = rows[$0].status { false } else { true } }
+        var targets = rows.indices.filter { if case .proposed = rows[$0].status { false } else { true } }
         if targets.isEmpty { targets = Array(rows.indices) }
         for i in targets {
             rows[i].status = .pending
@@ -123,7 +123,7 @@ final class LibraryModel {
         switch event.status {
         case .pending, .running:
             return
-        case .tagged:
+        case .proposed:
             counts.found += 1
             rows[i].reloadTags()
         case .notFound:

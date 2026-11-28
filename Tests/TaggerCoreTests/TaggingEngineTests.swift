@@ -81,8 +81,10 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [c, b, a], options: options([.beatport, .deezer, .itunes]), coverLoader: noCover)
         let events = await collect(engine, [url])
         #expect(events.first?.status == .running)
-        #expect(terminal(events, url)?.status == .tagged(.deezer))
-        #expect(try AudioFile(url: url).readTags().genre == "Deezer House")
+        #expect(terminal(events, url)?.status == .proposed(.deezer))
+        #expect(terminal(events, url)?.proposal?.found.genre == "Deezer House")
+        #expect(terminal(events, url)?.proposal?.fields.contains(.genre) == true)
+        #expect(terminal(events, url)?.proposal?.platform == .deezer)
     }
 
     @Test func failingPlatformFallsThrough() async throws {
@@ -93,10 +95,10 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a, a2, b], options: options([.beatport, .beatsource, .deezer]), coverLoader: noCover)
         let events = await collect(engine, [url])
         let t = try #require(terminal(events, url))
-        #expect(t.status == .tagged(.deezer))
+        #expect(t.status == .proposed(.deezer))
         #expect(t.platformErrors[.beatport] == "HTTP 429")
         #expect(t.platformErrors[.beatsource] == "blocked")
-        #expect(try AudioFile(url: url).readTags().genre == "House")
+        #expect(t.proposal?.found.genre == "House")
     }
 
     @Test func allPlatformsErroringIsFailedNotNotFound() async throws {
@@ -131,7 +133,7 @@ private func png(side: Int) throws -> Data {
                                    coverLoader: noCover)
         let events = await collect(engine, files)
         #expect(await counter.value == 1)
-        for f in files { #expect(terminal(events, f)?.status == .tagged(.deezer)) }
+        for f in files { #expect(terminal(events, f)?.status == .proposed(.deezer)) }
         #expect(terminal(events, files[0])?.platformErrors[.beatport] == "blocked")
     }
 
@@ -147,20 +149,19 @@ private func png(side: Int) throws -> Data {
         let url = try taggedFile(extra: TrackTags(genre: "Original"))
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, title: "Completely Different", tags: TrackTags(genre: "X"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport]), coverLoader: noCover)
-        #expect(terminal(await collect(engine, [url]), url)?.status == .notFound)
-        #expect(try AudioFile(url: url).readTags().genre == "Original")
+        let t = terminal(await collect(engine, [url]), url)
+        #expect(t?.status == .notFound)
+        #expect(t?.proposal == nil)
     }
 
-    @Test func unwritableFileFails() async throws {
-        let bad = try taggedFile()
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: bad.path)
-        let good = try taggedFile()
+    @Test func readOnlyFileStillGetsProposal() async throws {
+        let ro = try taggedFile()
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: ro.path)
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(genre: "House"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], concurrency: 1), coverLoader: noCover)
-        let events = await collect(engine, [bad, good])
-        guard case .failed = terminal(events, bad)?.status else { Issue.record("expected failed"); return }
-        #expect(terminal(events, good)?.status == .tagged(.beatport))
-        #expect(try AudioFile(url: bad).readTags().genre == nil)
+        let t = try #require(terminal(await collect(engine, [ro]), ro))
+        #expect(t.status == .proposed(.beatport))
+        #expect(t.proposal?.fields == [.genre])
     }
 
     @Test func garbageFileFailsAndRunContinues() async throws {
@@ -173,7 +174,7 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a], options: options([.beatport], concurrency: 1), coverLoader: noCover)
         let events = await collect(engine, [garbage, good])
         guard case .failed = terminal(events, garbage)?.status else { Issue.record("expected failed"); return }
-        #expect(terminal(events, good)?.status == .tagged(.beatport))
+        #expect(terminal(events, good)?.status == .proposed(.beatport))
     }
 
     @Test func exactlyOneTerminalEventPerFile() async throws {
@@ -191,20 +192,21 @@ private func png(side: Int) throws -> Data {
         let url = try taggedFile(extra: TrackTags(genre: "House"))
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(genre: "Tech House", key: "A min"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], onlyFillEmpty: true), coverLoader: noCover)
-        _ = await collect(engine, [url])
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.genre == "House")
-        #expect(back.key == "A min")   // empty field is still filled
+        let events = await collect(engine, [url])
+        let p = try #require(terminal(events, url)?.proposal)
+        #expect(p.fields == [.key])   // existing genre kept, empty key filled
+        #expect(p.found.genre == "Tech House")   // `found` is what the platform returned
+        #expect(p.found.key == "A min")
     }
 
     @Test func missingFoundFieldsDoNotEraseExisting() async throws {
         let url = try taggedFile(extra: TrackTags(genre: "House", key: "C"))
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(genre: "Techno"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport]), coverLoader: noCover)
-        _ = await collect(engine, [url])
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.genre == "Techno")
-        #expect(back.key == "C")
+        let p = try #require(terminal(await collect(engine, [url]), url)?.proposal)
+        #expect(p.found.genre == "Techno")
+        #expect(p.found.key == nil)
+        #expect(p.fields == [.genre])
     }
 
     @Test func malformedTrackNumberAndBpmNeverOverwriteExisting() async throws {
@@ -215,11 +217,11 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .bpm, .trackNumber]),
                                    coverLoader: noCover)
         let t = try #require(terminal(await collect(engine, [url]), url))
-        #expect(t.status == .tagged(.beatport))
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.genre == "House")
-        #expect(back.bpm == "120")
-        #expect(back.trackNumber == "5")
+        #expect(t.status == .proposed(.beatport))
+        let p = try #require(t.proposal)
+        #expect(p.fields == [.genre])
+        #expect(p.found.bpm == nil)          // sanitized away, never proposed
+        #expect(p.found.trackNumber == nil)
     }
 
     @Test func wellFormedTrackNumberAndBpmAreWritten() async throws {
@@ -229,10 +231,10 @@ private func png(side: Int) throws -> Data {
         }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.bpm, .trackNumber]),
                                    coverLoader: noCover)
-        _ = await collect(engine, [url])
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.bpm == "124.5")
-        #expect(back.trackNumber == "3/12")
+        let p = try #require(terminal(await collect(engine, [url]), url)?.proposal)
+        #expect(p.found.bpm == "124.5")
+        #expect(p.found.trackNumber == "3/12")
+        #expect(p.fields == [.bpm, .trackNumber])
     }
 
     @Test func coverOnlyIfLarger() async throws {
@@ -245,18 +247,69 @@ private func png(side: Int) throws -> Data {
         let withBig = try taggedFile()
         try AudioFile(url: withBig).write(TrackTags(cover: big), fields: [.cover])
         let t1 = terminal(await collect(engine, [withBig]), withBig)
-        #expect(t1?.status == .tagged(.beatport))
-        #expect(try AudioFile(url: withBig).coverPixelSize() == 1000)
+        #expect(t1?.status == .proposed(.beatport))
+        #expect(t1?.proposal == nil)
 
         let without = try taggedFile()
-        _ = await collect(engine, [without])
-        #expect(try AudioFile(url: without).coverPixelSize() == 500)
+        let p2 = terminal(await collect(engine, [without]), without)?.proposal
+        #expect(p2?.fields == [.cover])
+        #expect(p2?.found.cover == small)
 
         let withSmaller = try taggedFile()
         try AudioFile(url: withSmaller).write(TrackTags(cover: small), fields: [.cover])
         let bigEngine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.cover]), coverLoader: { _ in big })
-        _ = await bigEngine.run(files: [withSmaller]).reduce(into: 0) { n, _ in n += 1 }
-        #expect(try AudioFile(url: withSmaller).coverPixelSize() == 1000)
+        let p3 = terminal(await collect(bigEngine, [withSmaller]), withSmaller)?.proposal
+        #expect(p3?.fields == [.cover])
+        #expect(p3?.found.cover == big)
+    }
+
+    @Test func ignoreCoverSizeRuleProposesSmallerCover() async throws {
+        let big = try png(side: 1000), small = try png(side: 500)
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, coverURL: URL(string: "https://example.com/c.png"))]
+        }
+        let url = try taggedFile()
+        try AudioFile(url: url).write(TrackTags(cover: big), fields: [.cover])
+        var opts = options([.beatport], fields: [.cover])
+        opts.ignoreCoverSizeRule = true
+        let engine = TaggingEngine(sources: [a], options: opts, coverLoader: { _ in small })
+        let p = try #require(terminal(await collect(engine, [url]), url)?.proposal)
+        #expect(p.fields.contains(.cover))
+        #expect(p.found.cover == small)
+        // onlyFillEmpty still blocks replacing an existing cover.
+        opts.onlyFillEmpty = true
+        let blocked = TaggingEngine(sources: [a], options: opts, coverLoader: { _ in small })
+        #expect(terminal(await collect(blocked, [url]), url)?.proposal == nil)
+    }
+
+    @Test func noChangesYieldsNilProposal() async throws {
+        let url = try taggedFile(extra: TrackTags(genre: "House"))
+        let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(genre: "House"))] }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre]), coverLoader: noCover)
+        let t = try #require(terminal(await collect(engine, [url]), url))
+        #expect(t.status == .proposed(.beatport))
+        #expect(t.proposal == nil)
+    }
+
+    @Test func engineNeverWrites() async throws {
+        let names = ["silence.wav", "silence.aiff", "silence.flac", "silence.m4a", "silence.mp3"]
+        let files = try names.map { try tempCopy(of: $0) }
+        for f in files { try AudioFile(url: f).write(TrackTags(title: "Test Track", artist: "Test Artist"), fields: [.title, .artist]) }
+        let before = try files.map { try Data(contentsOf: $0) }
+        let img = try png(side: 10)
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(genre: "House", key: "A min"),
+                       coverURL: URL(string: "https://example.com/c.png"))]
+        }
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .key, .cover]),
+                                   coverLoader: { _ in img })
+        let events = await collect(engine, files)
+        for f in files {
+            let t = try #require(terminal(events, f))
+            #expect(t.status == .proposed(.beatport), "\(f.lastPathComponent)")
+            #expect(t.proposal != nil)
+        }
+        #expect(try files.map { try Data(contentsOf: $0) } == before)
     }
 
     @Test func coverFailureStillWritesOtherFields() async throws {
@@ -266,27 +319,26 @@ private func png(side: Int) throws -> Data {
         }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .cover]), coverLoader: noCover)
         let t = try #require(terminal(await collect(engine, [url]), url))
-        #expect(t.status == .tagged(.beatport))
+        #expect(t.status == .proposed(.beatport))
         #expect(t.platformErrors[.beatport]?.hasPrefix("cover:") == true)
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.genre == "House")
-        #expect(back.cover == nil)
+        let p = try #require(t.proposal)
+        #expect(p.found.genre == "House")
+        #expect(p.found.cover == nil)
+        #expect(p.fields == [.genre])
     }
 
     @Test func camelotKeyWritten() async throws {
         let url = try taggedFile()
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(key: "A min"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], keyFormat: .camelot), coverLoader: noCover)
-        _ = await collect(engine, [url])
-        #expect(try AudioFile(url: url).readTags().key == "8A")
+        #expect(terminal(await collect(engine, [url]), url)?.proposal?.found.key == "8A")
     }
 
     @Test func unparsableKeyWrittenAsOriginalInCamelotMode() async throws {
         let url = try taggedFile()
         let a = StubSource(id: .beatport) { _ in [candidate(.beatport, tags: TrackTags(key: "Open Key 5m"))] }
         let engine = TaggingEngine(sources: [a], options: options([.beatport], keyFormat: .camelot), coverLoader: noCover)
-        _ = await collect(engine, [url])
-        #expect(try AudioFile(url: url).readTags().key == "Open Key 5m")
+        #expect(terminal(await collect(engine, [url]), url)?.proposal?.found.key == "Open Key 5m")
     }
 
     @Test func cancelStopsScheduling() async throws {
@@ -301,20 +353,17 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a], options: opts, coverLoader: noCover)
         var tagged = 0
         for await e in engine.run(files: files) {
-            if case .tagged = e.status { tagged += 1; break }
+            if case .proposed = e.status { tagged += 1; break }
         }
         // Far longer than the full batch (20 files x 150 ms / 2) would take.
         try await Task.sleep(for: .seconds(2))
         #expect(await counter.value <= opts.concurrency + 2)
-        var written = 0
         for f in files {
             let t = try AudioFile(url: f).readTags()
-            #expect((t.genre != nil) == (t.key != nil))   // never half-written
+            #expect(t.genre == nil && t.key == nil)   // the engine never writes
             #expect(t.title == "Test Track")
-            if t.genre != nil { written += 1 }
         }
         #expect(tagged == 1)
-        #expect(written >= 1 && written <= opts.concurrency + 2)
     }
 
     @Test func cancellingConsumerTaskStopsRun() async throws {
@@ -328,7 +377,7 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a], options: options([.beatport], concurrency: 2), coverLoader: noCover)
         let consumer = Task { () -> Int in
             var n = 0
-            for await e in engine.run(files: files) { if case .tagged = e.status { n += 1 } }
+            for await e in engine.run(files: files) { if case .proposed = e.status { n += 1 } }
             return n
         }
         while await counter.value < 3 { try await Task.sleep(for: .milliseconds(10)) }
@@ -336,11 +385,11 @@ private func png(side: Int) throws -> Data {
         _ = await consumer.value
         try await Task.sleep(for: .seconds(2))
         #expect(await counter.value <= 5)
-        let written = try files.filter { try AudioFile(url: $0).readTags().genre != nil }.count
-        #expect(written < 20)
+        let untouched = try files.allSatisfy { try AudioFile(url: $0).readTags().genre == nil }
+        #expect(untouched)
     }
 
-    @Test func cancelBetweenFetchAndWriteLeavesFileUntouched() async throws {
+    @Test func cancelBetweenFetchAndProposalEmitsNothing() async throws {
         let url = try taggedFile()
         let gate = Gate()
         let img = try png(side: 10)
@@ -356,9 +405,10 @@ private func png(side: Int) throws -> Data {
         }
         while !(await gate.entered) { try await Task.sleep(for: .milliseconds(10)) }
         consumer.cancel()
-        _ = await consumer.value
+        let events = await consumer.value
         await gate.open()                     // the download "finishes" after cancellation
         try await Task.sleep(for: .milliseconds(500))
+        #expect(events.allSatisfy { $0.proposal == nil })
         let back = try AudioFile(url: url).readTags()
         #expect(back.genre == nil)
         #expect(back.cover == nil)
@@ -373,11 +423,11 @@ private func png(side: Int) throws -> Data {
         let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.genre, .cover]),
                                    coverLoader: { _ in Data("<html>".utf8) })
         let t = try #require(terminal(await collect(engine, [url]), url))
-        #expect(t.status == .tagged(.beatport))
+        #expect(t.status == .proposed(.beatport))
         #expect(t.platformErrors[.beatport]?.hasPrefix("cover:") == true)
-        let back = try AudioFile(url: url).readTags()
-        #expect(back.cover == nil)
-        #expect(back.genre == "House")
+        let p = try #require(t.proposal)
+        #expect(p.found.cover == nil)
+        #expect(p.fields == [.genre])
     }
 }
 
@@ -432,6 +482,26 @@ private actor Gate {
         #expect(m(existing: Data([9]), es: 500, ns: 1000) == [.cover])
         #expect(m(existing: Data([9]), es: 500, ns: 1000, only: true).isEmpty)
         #expect(m(existing: Data([9]), es: nil, ns: 1000).isEmpty)
+    }
+}
+
+@Suite struct TrackTagsSubscriptTests {
+    @Test func textSubscriptRoundTripsEveryTextField() {
+        var t = TrackTags()
+        for f in TagField.allCases where f != .cover { t[text: f] = f.rawValue }
+        for f in TagField.allCases where f != .cover { #expect(t[text: f] == f.rawValue) }
+        t[text: .genre] = nil
+        #expect(t.genre == nil)
+        #expect(t[text: .cover] == nil)
+    }
+
+    @Test func optionsCoverRuleFlagIsNotPersisted() throws {
+        var o = SettingsStore.defaultOptions
+        o.ignoreCoverSizeRule = true
+        let json = String(decoding: try JSONEncoder().encode(o), as: UTF8.self)
+        #expect(!json.contains("ignoreCoverSizeRule"))
+        let back = try JSONDecoder().decode(TaggingOptions.self, from: Data(json.utf8))
+        #expect(back.ignoreCoverSizeRule == false)
     }
 }
 

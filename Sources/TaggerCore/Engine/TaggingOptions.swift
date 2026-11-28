@@ -9,18 +9,26 @@ public struct TaggingOptions: Codable, Sendable {
     public var durationTolerance: TimeInterval?
     public var keyFormat: KeyFormat
     public var concurrency: Int
+    /// Runtime-only (never persisted): propose a decodable new cover even if it is not larger than the existing one.
+    public var ignoreCoverSizeRule: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case platforms, fields, onlyFillEmpty, threshold, durationTolerance, keyFormat, concurrency
+    }
 
     public init(platforms: [PlatformID], fields: Set<TagField>, onlyFillEmpty: Bool = false,
                 threshold: Double = 0.85, durationTolerance: TimeInterval? = nil,
-                keyFormat: KeyFormat = .original, concurrency: Int = 4) {
+                keyFormat: KeyFormat = .original, concurrency: Int = 4,
+                ignoreCoverSizeRule: Bool = false) {
         self.platforms = platforms; self.fields = fields; self.onlyFillEmpty = onlyFillEmpty
         self.threshold = threshold; self.durationTolerance = durationTolerance
         self.keyFormat = keyFormat; self.concurrency = concurrency
+        self.ignoreCoverSizeRule = ignoreCoverSizeRule
     }
 }
 
 public enum FileStatus: Sendable, Equatable {
-    case pending, running, tagged(PlatformID), notFound, failed(String)
+    case pending, running, proposed(PlatformID), notFound, failed(String)
 }
 
 public struct TaggingEvent: Sendable {
@@ -29,8 +37,11 @@ public struct TaggingEvent: Sendable {
     /// Errors met while processing this file, per platform (e.g. "HTTP 429"). A platform error
     /// never makes the file fail; "cover: ..." entries mean the cover download failed.
     public let platformErrors: [PlatformID: String]
+    /// Non-nil exactly when `status` is `.proposed` and at least one field would change.
+    public let proposal: TagProposal?
 
-    public init(file: URL, status: FileStatus, platformErrors: [PlatformID: String] = [:]) {
-        self.file = file; self.status = status; self.platformErrors = platformErrors
+    public init(file: URL, status: FileStatus, platformErrors: [PlatformID: String] = [:],
+                proposal: TagProposal? = nil) {
+        self.file = file; self.status = status; self.platformErrors = platformErrors; self.proposal = proposal
     }
 }

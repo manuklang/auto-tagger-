@@ -20,6 +20,14 @@ public struct TrackTags: Equatable, Sendable {
     }
 }
 
+extension TrackTags {
+    /// Read/write access to every text field by `TagField`; `.cover` is not reachable through this subscript.
+    public subscript(text field: TagField) -> String? {
+        get { field.keyPath.flatMap { self[keyPath: $0] } }
+        set { if let path = field.keyPath { self[keyPath: path] = newValue } }
+    }
+}
+
 public enum TagField: String, CaseIterable, Codable, Sendable {
     case title, artist, album, albumArtist, remixer, label, genre, style
     case bpm, key, releaseDate, catalogNumber, isrc, trackNumber, publisher, url
