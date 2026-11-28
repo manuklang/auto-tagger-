@@ -32,7 +32,8 @@ public struct PendingChange: Sendable, Equatable {
                 values[text: field] = proposal.found[text: field]
             }
         }
-        fields = proposal.fields
+        // Same normalization as include/setText: a proposed value equal to the original is no change.
+        for field in proposal.fields { refresh(field) }
     }
 
     /// Stores the value as typed; the field is pending unless it equals the original.

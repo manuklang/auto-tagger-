@@ -39,6 +39,15 @@ private func change(original: TrackTags = TrackTags(title: "Old", artist: "A"),
         #expect(!c.isEmpty)
     }
 
+    @Test func initDropsProposedFieldsEqualToOriginal() {
+        let cover = Data([7, 7])
+        let c = change(original: TrackTags(title: "Old", artist: "A", bpm: "124", cover: cover),
+                       found: TrackTags(title: "Old", artist: "B", bpm: "124.00", cover: cover),
+                       fields: [.title, .artist, .bpm, .cover])
+        #expect(c.fields == [.artist])
+        #expect(c.values.artist == "B")
+    }
+
     @Test func emptyInit() {
         let c = PendingChange(original: TrackTags(title: "Old"))
         #expect(c.isEmpty)
