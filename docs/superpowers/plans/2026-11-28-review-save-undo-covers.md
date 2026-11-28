@@ -46,7 +46,7 @@
 - `public struct TagProposal: Sendable, Equatable { public let file: URL; public let found: TrackTags; public let fields: Set<TagField>; public let platform: PlatformID? }`
 - `FileStatus`: replace `.tagged(PlatformID)` with `.proposed(PlatformID)`; keep `.pending, .running, .notFound, .failed(String)`.
 - `TaggingEvent` gains `public let proposal: TagProposal?` (non-nil exactly when status is `.proposed` and `fields` non-empty; a match with no changes → `.proposed` with `proposal == nil`).
-- `TaggingOptions.ignoreCoverSizeRule: Bool = false` (Codable default false via `decodeIfPresent` in SettingsStore — check SettingsStore decodes options per property; add the key there).
+- `TaggingOptions.ignoreCoverSizeRule: Bool = false` — runtime-only, never persisted: exclude it from TaggingOptions' coding (custom CodingKeys or decodeIfPresent default false) and leave SettingsStore's stored keys unchanged; existing saved settings must still load.
 - Engine no longer calls `AudioFile.write` and no longer checks writability.
 
 - [ ] **Step 1: Failing tests:** update existing engine tests from "file has genre" to "proposal.found.genre / proposal.fields contains .genre"; add `engineNeverWrites` (run over all 5 fixtures with a matching stub; afterwards file bytes == before byte-for-byte); `ignoreCoverSizeRuleProposesSmallerCover` (existing 1000 px, new 500 px, flag on → `.cover ∈ fields`); `noChangesYieldsNilProposal`.
@@ -88,7 +88,7 @@ VerifyRules: trim whitespace; `bpm` compares as Double with tolerance 0.01 ("124
   - `public mutating func setText(_ field: TagField, _ value: String?)` — adds field to `fields`; if value equals original (VerifyRules-equal), removes it.
   - `public mutating func exclude(_ field: TagField)` / `include(_ field: TagField)`
   - `public mutating func setCover(_ data: Data?)` — nil = remove; adds `.cover`; if equal bytes to original, removes `.cover`.
-  - `public var isEmpty: Bool`; `public var fileChange(file:) -> FileChange` (`func fileChange(for file: URL) -> FileChange`)
+  - `public var isEmpty: Bool`; `public func fileChange(for file: URL) -> FileChange`
   - `public static func cover(from imageData: Data) throws -> Data` — validates via `CGImageSource` (decodable, ≥1 px), returns data unchanged; throws `PendingChangeError.notAnImage`.
 - Also `public init(original: TrackTags)` (empty change, for cover tools on rows without proposal).
 
