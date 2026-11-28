@@ -54,7 +54,8 @@ Ein Tagging-Lauf schreibt nichts in deine Dateien. Er erzeugt nur Vorschläge, d
 
 `tagger-cli tag` durchläuft denselben Ablauf ohne Oberfläche: Vorschläge holen, speichern, zurücklesen. Mit
 `--undo` wird danach sofort rückgängig gemacht und geprüft, ob die Tags exakt dem Zustand vor dem Speichern
-entsprechen (`UNDO OK` bzw. `UNDO MISMATCH`). Der Exit-Code ist nur bei lauter erfolgreichen Schritten 0.
+entsprechen (`UNDO OK` bzw. `UNDO MISMATCH`). Der Exit-Code ist nur bei lauter erfolgreichen Schritten 0; braucht eine Datei keine Änderung (kein Vorschlag),
+endet der Befehl mit 1.
 
 ```sh
 # Immer mit Kopien arbeiten, nie mit Originalen:

@@ -77,7 +77,9 @@ xattr -cr "$APP"
 codesign --force --deep -s - "$APP"
 
 echo "==> verify"
-if { otool -L "$BIN"; for l in "$CONTENTS/Frameworks/"*.dylib; do otool -L "$l"; done; } | grep -q '/opt/homebrew'; then
+# Capture first: piping into `grep -q` under pipefail can SIGPIPE otool and hide a leftover reference.
+refs="$( { otool -L "$BIN"; for l in "$CONTENTS/Frameworks/"*.dylib; do otool -L "$l"; done; } )"
+if grep -q '/opt/homebrew' <<<"$refs"; then
     echo "ERROR: /opt/homebrew reference left in bundle" >&2
     exit 1
 fi
