@@ -68,7 +68,9 @@ void ctl_set(ctl_handle *handle, const char *key, const char *value) {
 static const TagLib::String kFrontCover("Front Cover");
 
 static bool is_front_cover(const TagLib::VariantMap &pic) {
-    return pic.value("pictureType").toString() == kFrontCover;
+    // MP4 pictures carry no picture type; an untyped picture counts as the front cover.
+    TagLib::String type = pic.value("pictureType").toString();
+    return type.isEmpty() || type == kFrontCover;
 }
 
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len) {
@@ -111,7 +113,7 @@ int ctl_picture_count(ctl_handle *handle, const char *type) {
     TagLib::String t(type, TagLib::String::UTF8);
     int n = 0;
     for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
-        if (pic.value("pictureType").toString() == t) n++;
+        if (t == kFrontCover ? is_front_cover(pic) : pic.value("pictureType").toString() == t) n++;
     }
     return n;
 }

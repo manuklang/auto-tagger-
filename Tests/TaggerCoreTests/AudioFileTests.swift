@@ -106,6 +106,19 @@ private func tempCopy(of name: String) throws -> URL {
         #expect(try AudioFile(url: url).readTags().cover != nil)
     }
 
+    @Test(arguments: ["silence.mp3", "silence.flac", "silence.m4a"])
+    func coverReplacesExisting(name: String) throws {
+        let url = try tempCopy(of: name)
+        let a = try #require(Data(base64Encoded: pngBase64))
+        let b = a + Data([0, 0, 0, 0])
+        try AudioFile(url: url).write(TrackTags(cover: a), fields: [.cover])
+        try AudioFile(url: url).write(TrackTags(cover: b), fields: [.cover])
+        #expect(try AudioFile(url: url).readTags().cover == b)
+        let h = try #require(ctl_open(url.path))
+        defer { ctl_close(h) }
+        #expect(ctl_picture_count(h, "Front Cover") == 1)
+    }
+
     @Test func getCoverPrefersFrontCover() throws {
         let url = try tempCopy(of: "silence.flac")
         let png = try #require(Data(base64Encoded: pngBase64))
