@@ -263,6 +263,21 @@ private func png(side: Int) throws -> Data {
         #expect(p3?.found.cover == big)
     }
 
+    @Test func identicalPlatformCoverIsFlaggedAsAlreadyCurrent() async throws {
+        let cover = try png(side: 600)
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, coverURL: URL(string: "https://example.com/c.png"))]
+        }
+        let url = try taggedFile()
+        try AudioFile(url: url).write(TrackTags(cover: cover), fields: [.cover])
+        var opts = options([.beatport], fields: [.cover])
+        opts.ignoreCoverSizeRule = true
+        let engine = TaggingEngine(sources: [a], options: opts, coverLoader: { _ in cover })
+        let event = terminal(await collect(engine, [url]), url)
+        #expect(event?.proposal == nil)
+        #expect(event?.coverAlreadyCurrent == true)
+    }
+
     @Test func nonJPEGPNGPlatformCoverIsNotProposed() async throws {
         let ctx = try #require(CGContext(data: nil, width: 600, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
                                          space: CGColorSpaceCreateDeviceRGB(),

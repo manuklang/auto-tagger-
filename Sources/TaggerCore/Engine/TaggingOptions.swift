@@ -39,9 +39,12 @@ public struct TaggingEvent: Sendable {
     public let platformErrors: [PlatformID: String]
     /// Non-nil exactly when `status` is `.proposed` and at least one field would change.
     public let proposal: TagProposal?
+    /// The platform's cover was downloaded and is byte-identical to the file's current cover.
+    public let coverAlreadyCurrent: Bool
 
     public init(file: URL, status: FileStatus, platformErrors: [PlatformID: String] = [:],
-                proposal: TagProposal? = nil) {
+                proposal: TagProposal? = nil, coverAlreadyCurrent: Bool = false) {
         self.file = file; self.status = status; self.platformErrors = platformErrors; self.proposal = proposal
+        self.coverAlreadyCurrent = coverAlreadyCurrent
     }
 }

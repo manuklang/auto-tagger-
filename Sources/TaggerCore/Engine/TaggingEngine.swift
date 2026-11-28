@@ -126,7 +126,9 @@ public final class TaggingEngine: Sendable {
             let changed = proposed.filter { Self.differs($0, existing: existing, found: foundTags) }
             let proposal = changed.isEmpty ? nil
                 : TagProposal(file: file, found: foundTags, fields: changed, platform: source.id)
-            return TaggingEvent(file: file, status: .proposed(source.id), platformErrors: errors, proposal: proposal)
+            let coverCurrent = foundTags.cover != nil && foundTags.cover == existing.cover
+            return TaggingEvent(file: file, status: .proposed(source.id), platformErrors: errors, proposal: proposal,
+                                coverAlreadyCurrent: coverCurrent)
         }
         // Every platform failed (offline, blocked, ...): that is not "not found".
         if !ordered.isEmpty, failedCount == ordered.count {
