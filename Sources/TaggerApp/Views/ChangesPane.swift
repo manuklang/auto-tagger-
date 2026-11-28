@@ -102,7 +102,7 @@ private struct MultiSelection: View {
                 Text(pending == 0 ? "Keine offenen Änderungen" : "\(pending) mit offenen Änderungen")
                     .foregroundStyle(.secondary)
             }
-            Section("Cover für alle ausgewählten") {
+            Section("Cover für alle ausgewählten Dateien") {
                 CoverMenuItems(targets: ids)
                     .buttonStyle(.link)
             }

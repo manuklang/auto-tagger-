@@ -95,10 +95,10 @@ extension LibraryModel {
     private func applyProposal(_ event: TaggingEvent, platform: PlatformID, original: TrackTags?) {
         counts.found += 1
         mutateRow(event.file) { row in
-            row.statusBeforeEdit = nil
             guard let proposal = event.proposal else {
                 row.pending = nil
                 row.reviewFields = []
+                row.statusBeforePending = nil
                 row.status = .noChanges(platform)
                 return
             }
@@ -107,6 +107,7 @@ extension LibraryModel {
                 return
             }
             row.setOriginal(original)
+            row.notePendingStart(before: statusBeforeRun[row.id])
             row.reviewFields = []
             row.pending = PendingChange(original: original, proposal: proposal)
             row.refreshStatusFromPending()

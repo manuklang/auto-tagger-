@@ -31,8 +31,9 @@ struct TaggerApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let library = LibraryModel()
-    /// The user already chose to discard (closing the window quits the app, which would ask again).
-    private var discardConfirmed = false
+    /// `library.revision` when the user last chose to discard. Closing the window quits the app, which
+    /// would ask again; the answer only counts while nothing in the list has changed since.
+    private var discardConfirmedAt: Int?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -52,17 +53,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
         let count = library.pendingCount
-        guard count > 0, !discardConfirmed else { return true }
+        guard count > 0, discardConfirmedAt != library.revision else { return true }
+        discardConfirmedAt = nil
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Ungespeicherte Änderungen"
-        alert.informativeText = "Es gibt \(count) ungespeicherte Änderungen. Beim Beenden gehen sie verloren."
+        alert.informativeText = LibraryModel.unsavedMessage(files: count, losing: "Beim Beenden")
+        alert.addButton(withTitle: "Abbrechen") // default (Return)
         let discard = alert.addButton(withTitle: "Verwerfen und beenden")
         discard.hasDestructiveAction = true
-        let cancel = alert.addButton(withTitle: "Abbrechen")
-        cancel.keyEquivalent = "\u{1b}"
-        let confirmed = alert.runModal() == .alertFirstButtonReturn
-        if confirmed { discardConfirmed = true }
+        let confirmed = alert.runModal() == .alertSecondButtonReturn
+        if confirmed { discardConfirmedAt = library.revision }
         return confirmed
     }
 }

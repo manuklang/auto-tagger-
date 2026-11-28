@@ -49,6 +49,7 @@ extension LibraryModel {
             counts.found += 1
             if let before = statusBeforeRun[row.id] { row.status = before }
             if row.pending == nil { row.setOriginal(tags) }
+            row.notePendingStart()
             var p = row.pending ?? PendingChange(original: tags)
             if row.pending == nil { p.platform = proposal.platform }
             p.setCover(proposal.found.cover)
@@ -91,6 +92,7 @@ extension LibraryModel {
                     return
                 }
                 edit(&p)
+                row.notePendingStart()
                 row.pending = p
                 row.refreshStatusFromPending()
             }

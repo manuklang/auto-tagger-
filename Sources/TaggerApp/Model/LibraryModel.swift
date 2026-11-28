@@ -35,7 +35,9 @@ final class LibraryModel {
     /// Status of each run target before the run started (restored for rows a cancelled run never reached).
     @ObservationIgnored var statusBeforeRun: [URL: RowStatus] = [:]
     /// The pending changes of the last save that reached the disk, given back to the rows on undo.
-    @ObservationIgnored var lastSavedPending: [URL: PendingChange] = [:]
+    @ObservationIgnored var lastSaved: [URL: SavedPending] = [:]
+    /// Bumped on every row mutation; lets the quit confirmation notice changes made after it was given.
+    @ObservationIgnored private(set) var revision = 0
 
     /// Rows with at least one pending field.
     var pendingCount: Int { rows.reduce(0) { $0 + ($1.hasPending ? 1 : 0) } }
@@ -47,6 +49,7 @@ final class LibraryModel {
 
     func mutateRow(_ id: URL, _ body: (inout FileRow) -> Void) {
         guard let i = index[id] else { return }
+        revision &+= 1
         body(&rows[i])
     }
 
@@ -88,17 +91,7 @@ final class LibraryModel {
     func discard(rows ids: Set<URL>) {
         guard !isBusy else { return }
         for id in ids {
-            mutateRow(id) { row in
-                guard let p = row.pending else { return }
-                row.pending = nil
-                row.reviewFields = []
-                if let platform = p.platform {
-                    row.status = .noChanges(platform)
-                } else if case .edited = row.status {
-                    row.status = row.statusBeforeEdit ?? .waiting
-                }
-                row.statusBeforeEdit = nil
-            }
+            mutateRow(id) { $0.dropPending() }
         }
     }
 

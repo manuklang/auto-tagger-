@@ -1,7 +1,7 @@
-import AppKit
 import SwiftUI
 
-/// Menu commands: ⌘S saves all, ⇧⌘S saves the selection, ⌘Z takes back the last save.
+/// Menu commands: ⌘S saves all, ⇧⌘S saves the selection, ⌥⌘Z takes back the last save. The standard
+/// Undo/Redo (⌘Z/⇧⌘Z) stays for text editing.
 struct AppCommands: Commands {
     let library: LibraryModel
 
@@ -14,19 +14,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(library.isBusy || library.selectedPendingCount == 0)
         }
-        CommandGroup(replacing: .undoRedo) {
-            Button("Letztes Speichern rückgängig machen") { undo() }
-                .keyboardShortcut("z")
+        CommandGroup(after: .undoRedo) {
+            Button("Letztes Speichern rückgängig machen") { library.undo() }
+                .keyboardShortcut("z", modifiers: [.command, .option])
                 .disabled(library.isBusy || !library.canUndo)
         }
-    }
-
-    /// While a text field is being edited, ⌘Z undoes the typing there and never touches the files.
-    private func undo() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
-            editor.undoManager?.undo()
-            return
-        }
-        library.undo()
     }
 }

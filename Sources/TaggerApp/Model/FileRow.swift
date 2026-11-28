@@ -32,8 +32,9 @@ struct FileRow: Identifiable, Sendable {
     /// Fields the review pane lists for this row: every field that was pending at some point since the
     /// proposal, so a row does not vanish while its value is typed back to the original.
     var reviewFields: Set<TagField> = []
-    /// The status before cover tools turned the row into `.edited`, restored when those edits are undone.
-    var statusBeforeEdit: RowStatus?
+    /// The status the row had before its pending change existed; "Änderungen verwerfen" (or unticking every
+    /// cover-tool edit) shows it again.
+    var statusBeforePending: RowStatus?
 
     /// Reads artist and title only (off the main actor; covers are loaded on demand to keep memory low).
     init(url: URL) {
@@ -55,6 +56,20 @@ struct FileRow: Identifiable, Sendable {
         title = tags.title ?? ""
     }
 
+    /// Remembers the current (or given) status as the one before the pending change, if none exists yet.
+    mutating func notePendingStart(before: RowStatus? = nil) {
+        if pending == nil { statusBeforePending = before ?? status }
+    }
+
+    /// Drops the pending change and shows the status from before it existed.
+    mutating func dropPending() {
+        guard pending != nil else { return }
+        pending = nil
+        reviewFields = []
+        status = statusBeforePending ?? .waiting
+        statusBeforePending = nil
+    }
+
     /// Derives the status from the pending change after it was created or edited.
     mutating func refreshStatusFromPending() {
         guard let p = pending else { reviewFields = []; return }
@@ -63,17 +78,13 @@ struct FileRow: Identifiable, Sendable {
         if let platform = p.platform {
             status = n > 0 ? .proposed(platform, changes: n) : .noChanges(platform)
         } else if n > 0 {
-            if case .edited = status {} else { statusBeforeEdit = status }
             status = .edited(changes: n)
+        } else if p.values == p.original {
+            // Cover-tool edits taken back completely: there is nothing left to tick again.
+            dropPending()
         } else {
-            // Cover-tool edits unticked or taken back: the row shows its earlier status again.
-            if case .edited = status { status = statusBeforeEdit ?? .waiting }
-            if p.values == p.original {
-                // Taken back completely: there is nothing left to tick again.
-                pending = nil
-                reviewFields = []
-                statusBeforeEdit = nil
-            }
+            // Cover-tool edits unticked: the row shows its earlier status again.
+            status = statusBeforePending ?? .waiting
         }
     }
 }

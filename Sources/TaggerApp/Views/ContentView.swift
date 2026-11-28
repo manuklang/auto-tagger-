@@ -48,10 +48,11 @@ struct ContentView: View {
             Text(library.coverError ?? "")
         }
         .alert("Ungespeicherte Änderungen", isPresented: $confirmsClear) {
-            Button("Verwerfen und leeren", role: .destructive) { library.clear() }
             Button("Abbrechen", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+            Button("Verwerfen und leeren", role: .destructive) { library.clear() }
         } message: {
-            Text("Es gibt \(library.pendingCount) ungespeicherte Änderungen. Beim Leeren der Liste gehen sie verloren.")
+            Text(LibraryModel.unsavedMessage(files: library.pendingCount, losing: "Beim Leeren der Liste"))
         }
         .sheet(isPresented: $showsBackupWarning) {
             BackupWarning()

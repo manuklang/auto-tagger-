@@ -30,8 +30,8 @@ struct FileTable: View {
         } rows: {
             ForEach(library.rows) { row in
                 TableRow(row)
-                    .dropDestination(for: DroppedImage.self) { images in
-                        drop(images, on: row.id)
+                    .dropDestination(for: RowDrop.self) { items in
+                        drop(items, on: row.id)
                     }
             }
         }
@@ -58,29 +58,54 @@ struct FileTable: View {
         CoverMenuItems(targets: ids)
     }
 
-    /// Cover for the whole selection when dropped on a selected row, otherwise for that row only.
-    private func drop(_ images: [DroppedImage], on id: URL) {
-        guard let image = images.first, !library.isBusy else { return }
+    /// Audio files and folders are added to the list. An image becomes the cover of the whole selection
+    /// when dropped on a selected row, otherwise of that row only.
+    private func drop(_ items: [RowDrop], on id: URL) {
+        guard !library.isBusy else { return }
+        var addable: [URL] = []
+        var image: RowDrop?
+        for item in items {
+            switch item {
+            case let .file(url) where url.isFileURL:
+                if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+                    if image == nil { image = item }
+                } else {
+                    addable.append(url)
+                }
+            case .file:
+                break // web links are not files
+            case .image:
+                if image == nil { image = item }
+            }
+        }
+        if !addable.isEmpty {
+            library.add(addable)
+            return
+        }
+        guard let image else { return }
         let targets = library.selection.contains(id) ? library.selection : [id]
-        do {
-            try library.setCover(imageData: image.data, for: targets)
-        } catch {
-            library.coverError = CoverMenuItems.notAnImageMessage
+        Task {
+            let data: Data? = switch image {
+            case let .image(data): data
+            case let .file(url): await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+            }
+            do {
+                try library.setCover(imageData: data ?? Data(), for: targets)
+            } catch {
+                library.coverError = CoverMenuItems.notAnImageMessage
+            }
         }
     }
 }
 
-/// An image dragged in from Finder (file) or from another app (image data).
-struct DroppedImage: Transferable {
-    let data: Data
+/// Something dropped on a table row: image data from another app, or a file (audio, folder or image).
+enum RowDrop: Transferable {
+    case image(Data)
+    case file(URL)
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .image) { received in
-            DroppedImage(data: try Data(contentsOf: received.file))
-        }
-        DataRepresentation(importedContentType: .image) { data in
-            DroppedImage(data: data)
-        }
+        DataRepresentation(importedContentType: .image) { RowDrop.image($0) }
+        ProxyRepresentation { (url: URL) in RowDrop.file(url) }
     }
 }
 
@@ -105,7 +130,7 @@ private struct StatusCell: View {
         case .waiting:
             Text("wartet").foregroundStyle(.secondary)
         case .stopped:
-            Text("gestoppt").foregroundStyle(.secondary)
+            Text(withPending("gestoppt")).foregroundStyle(.secondary)
         case .running:
             ProgressView().controlSize(.small)
             Text("läuft")
@@ -120,7 +145,7 @@ private struct StatusCell: View {
                 .foregroundStyle(.secondary)
                 .help("Treffer bei \(platform.displayName); die Datei hat schon diese Werte")
         case .notFound:
-            Text("nicht gefunden").foregroundStyle(.secondary)
+            Text(withPending("nicht gefunden")).foregroundStyle(.secondary)
         case .saved:
             Text("gespeichert ✓").foregroundStyle(.green)
         case let .verifyFailed(fields):
@@ -129,10 +154,15 @@ private struct StatusCell: View {
                 .foregroundStyle(.red)
                 .help("Diese Felder stehen nach dem Schreiben anders in der Datei: \(names)")
         case let .failed(message):
-            Text("Fehler: \(message)")
+            Text(withPending("Fehler: \(message)"))
                 .foregroundStyle(.red)
                 .help(message)
         }
+    }
+
+    /// A re-tag that found nothing (or was stopped) leaves an earlier pending change in place: say so.
+    private func withPending(_ text: String) -> String {
+        row.hasPending ? text + " · Änderung offen" : text
     }
 
     private static func proposal(_ changes: Int) -> String {
