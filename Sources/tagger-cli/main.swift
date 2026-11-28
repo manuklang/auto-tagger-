@@ -165,6 +165,10 @@ func runTag(files: [URL], undo: Bool) async -> Bool {
     if undo {
         print("\n-- undo")
         let undone = await writer.undoLast()
+        if undone.isEmpty {
+            print("  UNDO: nothing to undo")
+            ok = false
+        }
         for r in undone {
             print("  \(r.file.lastPathComponent): \(describe(r.status))")
             if r.status != .saved { ok = false }

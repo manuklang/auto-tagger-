@@ -78,7 +78,9 @@ codesign --force --deep -s - "$APP"
 
 echo "==> verify"
 # Capture first: piping into `grep -q` under pipefail can SIGPIPE otool and hide a leftover reference.
-refs="$( { otool -L "$BIN"; for l in "$CONTENTS/Frameworks/"*.dylib; do otool -L "$l"; done; } )"
+# Each otool runs as its own assignment, so a failure is fatal (set -e) instead of hidden in a group.
+refs="$(otool -L "$BIN")"
+for l in "$CONTENTS/Frameworks/"*.dylib; do refs+=$'\n'"$(otool -L "$l")"; done
 if grep -q '/opt/homebrew' <<<"$refs"; then
     echo "ERROR: /opt/homebrew reference left in bundle" >&2
     exit 1
