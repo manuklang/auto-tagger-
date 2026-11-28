@@ -176,6 +176,33 @@ private let fullTags = TrackTags(
         #expect(await writer.undoLast() == [SaveResult(file: ok, status: .saved)])
     }
 
+    @Test func failedUndoStaysUndoableAndRetriesOnlyThatFile() async throws {
+        let a = try copyFixture("silence.mp3")
+        let b = try copyFixture("silence.flac")
+        try AudioFile(url: a).write(TrackTags(title: "OldA"), fields: [.title])
+        try AudioFile(url: b).write(TrackTags(title: "OldB"), fields: [.title])
+        let writer = TagWriter()
+        let saved = await writer.save([
+            FileChange(file: a, values: TrackTags(title: "NewA"), fields: [.title]),
+            FileChange(file: b, values: TrackTags(title: "NewB"), fields: [.title]),
+        ])
+        #expect(saved.map(\.status) == [.saved, .saved])
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: a.path)
+
+        let first = await writer.undoLast()
+        #expect(first.count == 2)
+        #expect(first[0].file == a)
+        guard case .failed = first[0].status else { Issue.record("expected .failed, got \(first[0].status)"); return }
+        #expect(first[1] == SaveResult(file: b, status: .saved))
+        #expect(await writer.canUndo)
+        #expect(try read(b).title == "OldB")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: a.path)
+        #expect(await writer.undoLast() == [SaveResult(file: a, status: .saved)])
+        #expect(await writer.canUndo == false)
+        #expect(try read(a).title == "OldA")
+    }
+
     @Test func missingFileFails() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp3")
         let writer = TagWriter()

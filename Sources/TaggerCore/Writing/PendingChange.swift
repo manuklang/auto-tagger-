@@ -74,9 +74,12 @@ public struct PendingChange: Sendable, Equatable {
         return FileChange(file: file, values: out, fields: fields)
     }
 
-    /// Validates that the data decodes as an image of at least 1 px; returns it unchanged (no re-encoding).
+    /// Validates that the data is a JPEG or PNG that decodes as an image of at least 1 px; returns it
+    /// unchanged (no re-encoding). Other formats would be embedded under a wrong MIME type.
     public static func cover(from imageData: Data) throws -> Data {
         guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let type = CGImageSourceGetType(source) as String?,
+              type == "public.jpeg" || type == "public.png",
               CGImageSourceGetCount(source) >= 1,
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width >= 1, image.height >= 1

@@ -155,4 +155,16 @@ private func change(original: TrackTags = TrackTags(title: "Old", artist: "A"),
         #expect(data.count > 10_000_000)
         #expect(try PendingChange.cover(from: data) == data)
     }
+
+    @Test func coverFromTIFFThrows() throws {
+        let ctx = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let img = try #require(ctx.makeImage())
+        let out = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(out, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, img, nil)
+        #expect(CGImageDestinationFinalize(dest))
+        #expect(throws: PendingChangeError.notAnImage) { try PendingChange.cover(from: out as Data) }
+    }
 }

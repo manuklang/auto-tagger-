@@ -263,6 +263,28 @@ private func png(side: Int) throws -> Data {
         #expect(p3?.found.cover == big)
     }
 
+    @Test func nonJPEGPNGPlatformCoverIsNotProposed() async throws {
+        let ctx = try #require(CGContext(data: nil, width: 600, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let img = try #require(ctx.makeImage())
+        let out = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(out, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, img, nil)
+        #expect(CGImageDestinationFinalize(dest))
+        let tiff = out as Data
+        let a = StubSource(id: .beatport) { _ in
+            [candidate(.beatport, tags: TrackTags(genre: "House"), coverURL: URL(string: "https://example.com/c.tif"))]
+        }
+        let url = try taggedFile()
+        let engine = TaggingEngine(sources: [a], options: options([.beatport], fields: [.cover, .genre]),
+                                   coverLoader: { _ in tiff })
+        let event = terminal(await collect(engine, [url]), url)
+        #expect(event?.proposal?.fields == [.genre])
+        #expect(event?.proposal?.found.cover == nil)
+        #expect(event?.platformErrors[.beatport] == "cover: kein JPEG/PNG")
+    }
+
     @Test func ignoreCoverSizeRuleProposesSmallerCover() async throws {
         let big = try png(side: 1000), small = try png(side: 500)
         let a = StubSource(id: .beatport) { _ in

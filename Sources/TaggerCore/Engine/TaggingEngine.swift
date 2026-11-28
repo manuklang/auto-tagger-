@@ -98,7 +98,10 @@ public final class TaggingEngine: Sendable {
                existing.cover == nil || !options.onlyFillEmpty {
                 do {
                     let data = try await coverLoader(coverURL)
-                    if let size = Self.pixelSize(of: data) {
+                    if !Self.isJPEGOrPNG(data) {
+                        // The writer embeds JPEG/PNG only; anything else is not proposed.
+                        errors[source.id] = "cover: kein JPEG/PNG"
+                    } else if let size = Self.pixelSize(of: data) {
                         foundTags.cover = data
                         newCoverSize = size
                         existingCoverSize = existing.cover == nil ? nil : audio.coverPixelSize()
@@ -198,6 +201,12 @@ public final class TaggingEngine: Sendable {
         case PlatformError.missingCredentials: return "Zugangsdaten fehlen"
         default: return error.localizedDescription
         }
+    }
+
+    static func isJPEGOrPNG(_ data: Data) -> Bool {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(src) as String? else { return false }
+        return type == "public.jpeg" || type == "public.png"
     }
 
     static func pixelSize(of data: Data) -> Int? {

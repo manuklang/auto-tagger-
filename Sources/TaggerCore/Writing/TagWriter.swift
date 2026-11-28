@@ -62,14 +62,18 @@ public actor TagWriter {
         undoSnapshot = []
         // Newest first, so a file that appears twice in one save ends at its state before the first write.
         var results: [SaveResult] = []
+        var failed: [Snapshot] = []
         for previous in snapshot.reversed() {
             do {
                 try AudioFile(url: previous.file).write(lists: previous.lists, cover: previous.cover, fields: previous.fields)
                 results.append(SaveResult(file: previous.file, status: verifyUndo(previous)))
             } catch {
+                // Not restored: keep its snapshot, so the next undo retries exactly this file.
+                failed.append(previous)
                 results.append(SaveResult(file: previous.file, status: .failed(Self.message(for: error))))
             }
         }
+        undoSnapshot = failed.reversed() // original save order
         return results.reversed()
     }
 
