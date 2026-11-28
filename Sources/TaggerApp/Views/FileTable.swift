@@ -26,33 +26,30 @@ private struct StatusCell: View {
 
     var body: some View {
         switch row.status {
-        case .pending:
-            Text(row.stopped ? "gestoppt" : "wartet")
-                .foregroundStyle(.secondary)
+        case .waiting:
+            Text("wartet").foregroundStyle(.secondary)
+        case .stopped:
+            Text("gestoppt").foregroundStyle(.secondary)
         case .running:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text("läuft")
             }
-        case let .proposed(platform):
-            Label {
-                Text(platform.displayName)
-            } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            }
+        case let .proposed(platform, changes):
+            Text("Vorschlag (\(changes) Änderungen)").help(platform.displayName)
+        case let .edited(changes):
+            Text("Vorschlag (\(changes) Änderungen)")
+        case let .noChanges(platform):
+            Text("keine Änderung").foregroundStyle(.secondary).help(platform.displayName)
         case .notFound:
-            Label {
-                Text("nicht gefunden")
-            } icon: {
-                Image(systemName: "xmark.circle").foregroundStyle(.secondary)
-            }
+            Text("nicht gefunden").foregroundStyle(.secondary)
+        case .saved:
+            Text("gespeichert ✓").foregroundStyle(.green)
+        case let .verifyFailed(fields):
+            Text("Prüfung fehlgeschlagen").foregroundStyle(.red)
+                .help(fields.map(\.germanName).joined(separator: ", "))
         case let .failed(message):
-            Label {
-                Text(message)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            }
-            .help(message)
+            Text("Fehler: \(message)").foregroundStyle(.red).help(message)
         }
     }
 }
