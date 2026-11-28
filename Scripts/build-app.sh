@@ -1,10 +1,16 @@
 #!/bin/bash
 # Builds build/Auto-Tagger.app (release, ad-hoc signed, Homebrew dylibs bundled).
+# The bundle is assembled, signed and verified in a temp dir outside the (iCloud-synced) repo folder, because
+# iCloud/Finder add extended attributes and "… 2" copies that break signing; only the verified result is copied in.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-APP="build/Auto-Tagger.app"
+DEST="build/Auto-Tagger.app"
+WORK="$(mktemp -d)"
+ICON_TMP="$WORK/icon"
+trap 'rm -rf "$WORK"' EXIT
+APP="$WORK/Auto-Tagger.app"
 CONTENTS="$APP/Contents"
 EXE="TaggerApp"
 
@@ -24,8 +30,7 @@ for b in "$BIN_DIR"/*.bundle; do
 done
 
 echo "==> icon"
-ICON_TMP="$(mktemp -d)"
-trap 'rm -rf "$ICON_TMP"' EXIT
+mkdir -p "$ICON_TMP"
 swift Scripts/make-icon.swift "$ICON_TMP/icon-1024.png"
 ICONSET="$ICON_TMP/AppIcon.iconset"
 mkdir "$ICONSET"
@@ -77,4 +82,13 @@ if { otool -L "$BIN"; for l in "$CONTENTS/Frameworks/"*.dylib; do otool -L "$l";
     exit 1
 fi
 codesign --verify --deep --strict "$APP"
-echo "OK: $APP"
+
+echo "==> copying to $DEST"
+mkdir -p build
+rm -rf "$DEST"
+ditto --noextattr --norsrc "$APP" "$DEST"
+xattr -cr "$DEST"
+# The authoritative verification ran on the temp copy. The iCloud file provider may re-add Finder metadata to the
+# bundle folder at any moment, which makes a strict re-verify here flaky, so a failure is only a warning.
+codesign --verify --deep --strict "$DEST" || echo "note: strict verify in iCloud folder failed (file-provider metadata); temp copy verified OK" >&2
+echo "OK: $DEST"
