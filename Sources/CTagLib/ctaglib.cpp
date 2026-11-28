@@ -9,6 +9,7 @@
 #include <taglib/tbytevector.h>
 #include <taglib/audioproperties.h>
 #include <taglib/mpegfile.h>
+#include <taglib/mp4file.h>
 #include <taglib/id3v2tag.h>
 #include <taglib/id3v2header.h>
 
@@ -67,10 +68,25 @@ void ctl_set(ctl_handle *handle, const char *key, const char *value) {
 
 static const TagLib::String kFrontCover("Front Cover");
 
-static bool is_front_cover(const TagLib::VariantMap &pic) {
-    // MP4 pictures carry no picture type; an untyped picture counts as the front cover.
+static bool is_mp4(ctl_handle *handle) {
+    return dynamic_cast<TagLib::MP4::File *>(handle->ref.file()) != nullptr;
+}
+
+static bool is_front_cover(const TagLib::VariantMap &pic, bool mp4) {
+    // MP4 pictures carry no picture type, so there an untyped picture counts as the front cover.
+    // Every other format must say "Front Cover" explicitly.
     TagLib::String type = pic.value("pictureType").toString();
-    return type.isEmpty() || type == kFrontCover;
+    return type == kFrontCover || (mp4 && type.isEmpty());
+}
+
+static unsigned char *copy_picture(const TagLib::VariantMap &pic, size_t *len) {
+    TagLib::ByteVector data = pic.value("data").toByteVector();
+    if (data.isEmpty()) return nullptr;
+    unsigned char *out = static_cast<unsigned char *>(std::malloc(data.size()));
+    if (!out) return nullptr;
+    std::memcpy(out, data.data(), data.size());
+    if (len) *len = data.size();
+    return out;
 }
 
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len) {
@@ -79,17 +95,21 @@ unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len) {
     auto pictures = handle->ref.file()->complexProperties("PICTURE");
     if (pictures.isEmpty()) return nullptr;
     // Prefer the front cover; otherwise the first picture.
-    const TagLib::VariantMap *chosen = &pictures.front();
+    bool mp4 = is_mp4(handle);
     for (const auto &pic : pictures) {
-        if (is_front_cover(pic)) { chosen = &pic; break; }
+        if (is_front_cover(pic, mp4)) return copy_picture(pic, len);
     }
-    TagLib::ByteVector data = chosen->value("data").toByteVector();
-    if (data.isEmpty()) return nullptr;
-    unsigned char *out = static_cast<unsigned char *>(std::malloc(data.size()));
-    if (!out) return nullptr;
-    std::memcpy(out, data.data(), data.size());
-    if (len) *len = data.size();
-    return out;
+    return copy_picture(pictures.front(), len);
+}
+
+unsigned char *ctl_get_front_cover(ctl_handle *handle, size_t *len) {
+    if (len) *len = 0;
+    if (!handle) return nullptr;
+    bool mp4 = is_mp4(handle);
+    for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
+        if (is_front_cover(pic, mp4)) return copy_picture(pic, len);
+    }
+    return nullptr;
 }
 
 static TagLib::VariantMap make_picture(const unsigned char *data, size_t len, const char *mime, const char *type) {
@@ -112,8 +132,9 @@ int ctl_picture_count(ctl_handle *handle, const char *type) {
     if (!handle || !type) return 0;
     TagLib::String t(type, TagLib::String::UTF8);
     int n = 0;
+    bool mp4 = is_mp4(handle);
     for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
-        if (t == kFrontCover ? is_front_cover(pic) : pic.value("pictureType").toString() == t) n++;
+        if (t == kFrontCover ? is_front_cover(pic, mp4) : pic.value("pictureType").toString() == t) n++;
     }
     return n;
 }
@@ -122,8 +143,9 @@ void ctl_set_cover(ctl_handle *handle, const unsigned char *data, size_t len, co
     if (!handle) return;
     // Keep every picture that is not the front cover; replace (or remove) only the front cover.
     TagLib::List<TagLib::VariantMap> pictures;
+    bool mp4 = is_mp4(handle);
     for (const auto &pic : handle->ref.file()->complexProperties("PICTURE")) {
-        if (!is_front_cover(pic)) pictures.append(pic);
+        if (!is_front_cover(pic, mp4)) pictures.append(pic);
     }
     if (data && len > 0) pictures.append(make_picture(data, len, mime, "Front Cover"));
     handle->ref.file()->setComplexProperties("PICTURE", pictures);

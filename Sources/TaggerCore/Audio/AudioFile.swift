@@ -42,6 +42,17 @@ public struct AudioFile {
         return tags
     }
 
+    /// Only the front cover, never a fallback to another picture (unlike `readTags().cover`).
+    /// Used to snapshot and verify exactly what `write(_:fields: [.cover])` replaces or removes.
+    public func frontCover() throws -> Data? {
+        let h = try open()
+        defer { ctl_close(h) }
+        var len = 0
+        guard let ptr = ctl_get_front_cover(h, &len) else { return nil }
+        defer { free(ptr) }
+        return Data(bytes: ptr, count: len)
+    }
+
     public func coverPixelSize() -> Int? {
         guard let h = try? open() else { return nil }
         defer { ctl_close(h) }

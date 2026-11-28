@@ -131,6 +131,42 @@ private func tempCopy(of name: String) throws -> URL {
         #expect(try AudioFile(url: url).readTags().cover == png)
     }
 
+    @Test(arguments: ["silence.mp3", "silence.flac"])
+    func untypedPictureIsNotFrontCoverOutsideMP4(name: String) throws {
+        let url = try tempCopy(of: name)
+        let png = try #require(Data(base64Encoded: pngBase64))
+        let h = try #require(ctl_open(url.path))
+        png.withUnsafeBytes { ctl_add_picture(h, $0.bindMemory(to: UInt8.self).baseAddress, png.count, "image/png", "") }
+        #expect(ctl_save(h))
+        ctl_close(h)
+        let h2 = try #require(ctl_open(url.path))
+        #expect(ctl_picture_count(h2, "Front Cover") == 0)
+        ctl_close(h2)
+        #expect(try AudioFile(url: url).frontCover() == nil)
+    }
+
+    @Test(arguments: ["silence.mp3", "silence.flac"])
+    func frontCoverIgnoresOtherPictures(name: String) throws {
+        let url = try tempCopy(of: name)
+        let png = try #require(Data(base64Encoded: pngBase64))
+        let h = try #require(ctl_open(url.path))
+        png.withUnsafeBytes { ctl_add_picture(h, $0.bindMemory(to: UInt8.self).baseAddress, png.count, "image/png", "Back Cover") }
+        #expect(ctl_save(h))
+        ctl_close(h)
+        #expect(try AudioFile(url: url).readTags().cover == png)   // fallback: first picture
+        #expect(try AudioFile(url: url).frontCover() == nil)
+        let front = png + Data([1, 2])
+        try AudioFile(url: url).write(TrackTags(cover: front), fields: [.cover])
+        #expect(try AudioFile(url: url).frontCover() == front)
+    }
+
+    @Test func frontCoverReadsUntypedMP4Picture() throws {
+        let url = try tempCopy(of: "silence.m4a")
+        let png = try #require(Data(base64Encoded: pngBase64))
+        try AudioFile(url: url).write(TrackTags(cover: png), fields: [.cover])
+        #expect(try AudioFile(url: url).frontCover() == png)
+    }
+
     @Test(arguments: fixtureNames())
     func untouchedFieldsSurvive(name: String) throws {
         let url = try tempCopy(of: name)

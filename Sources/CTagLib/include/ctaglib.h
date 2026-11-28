@@ -24,6 +24,9 @@ void ctl_set(ctl_handle *handle, const char *key, const char *value);
 /// Returns the front-cover picture if present, else the first embedded picture, as a malloc'd buffer (caller frees), or NULL.
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len);
 
+/// Returns only the front-cover picture (in MP4: an untyped picture), or NULL if there is none. Caller frees.
+unsigned char *ctl_get_front_cover(ctl_handle *handle, size_t *len);
+
 /// Adds a picture of the given type name (e.g. "Back Cover") without touching other pictures.
 void ctl_add_picture(ctl_handle *handle, const unsigned char *data, size_t len, const char *mime, const char *type);
 
