@@ -5,8 +5,8 @@ Titel, Artist, Label, Genre, BPM, Key, Erscheinungsdatum, Cover und mehr. Unters
 WAV, M4A/AAC und OGG. Dateien oder ganze Ordner in das Fenster ziehen, Felder und Plattformen wählen, "Taggen" drücken.
 
 > **Wichtig: Erstelle vor dem ersten Lauf ein Backup deiner Musik!**
-> Auto-Tagger schreibt die Tags direkt in die Originaldateien. Es gibt keine automatischen Sicherungskopien und
-> keine Rückgängig-Funktion. Arbeite zuerst mit Kopien einiger Tracks, bevor du deine ganze Bibliothek taggst.
+> Auto-Tagger schreibt die Tags direkt in die Originaldateien. Es gibt keine automatischen Sicherungskopien;
+> "Rückgängig" gilt nur für die letzte Speicherung und nur bis zum Beenden der App. Arbeite zuerst mit Kopien einiger Tracks, bevor du deine ganze Bibliothek taggst.
 > Nicht ausgewählte Felder werden nie angefasst; Treffer unterhalb der eingestellten Strenge werden als
 > "nicht gefunden" markiert statt falsch getaggt.
 
@@ -30,6 +30,40 @@ und kann nach `/Programme` verschoben werden. Beim ersten Start gegebenenfalls R
 App nicht notarisiert ist.
 
 Tests: `swift test`. Kommandozeilen-Variante: `swift run tagger-cli`.
+
+## Prüfen, Speichern, Rückgängig
+
+Ein Tagging-Lauf schreibt nichts in deine Dateien. Er erzeugt nur Vorschläge, die du im Prüfbereich siehst
+(alter Wert, neuer Wert, Cover-Vorschau). Erst wenn du speicherst, wird geschrieben.
+
+- **Prüfen:** Vorschläge einzeln annehmen, ändern oder verwerfen. Nicht gespeicherte Änderungen bleiben als
+  "ausstehend" markiert; beim Schließen oder Beenden warnt die App vor ungespeicherten Änderungen.
+- **Speichern:** `⌘S` speichert alle ausstehenden Änderungen, `⇧⌘S` nur die der ausgewählten Dateien. Pro Datei
+  werden nur die ausstehenden Felder geschrieben, atomar über eine temporäre Kopie.
+- **Verifizieren:** Nach dem Schreiben liest die App jede Datei neu ein und vergleicht jedes geschriebene Feld
+  (das Cover Byte für Byte). Nur wenn alles übereinstimmt, steht "gespeichert ✓" da; sonst erscheint ein Fehler
+  mit den abweichenden Feldern, und die Änderungen bleiben ausstehend.
+- **Rückgängig:** `⌥⌘Z` stellt genau die Felder wieder her, die die letzte Speicherung geschrieben hat; vorher
+  leere Felder werden wieder entfernt. Es gibt nur diese eine Ebene, sie gilt nur bis zum Beenden der App und
+  verfällt, sobald erneut gespeichert wird. Danach sind die Vorschläge wieder ausstehend.
+- **Cover-Werkzeuge:** Im Cover-Menü (Werkzeugleiste, Kontextmenü, Prüfbereich) lässt sich ein eigenes Bild
+  wählen, das Cover entfernen oder neu von der Plattform holen. Auch das sind nur Vorschläge, bis du speicherst. Nicht dekodierbare Bilder werden mit Meldung abgelehnt; große Bilder werden
+  unverändert übernommen (keine stille Neukomprimierung).
+
+### Ende-zu-Ende-Test per Kommandozeile
+
+`tagger-cli tag` durchläuft denselben Ablauf ohne Oberfläche: Vorschläge holen, speichern, zurücklesen. Mit
+`--undo` wird danach sofort rückgängig gemacht und geprüft, ob die Tags exakt dem Zustand vor dem Speichern
+entsprechen (`UNDO OK` bzw. `UNDO MISMATCH`). Der Exit-Code ist nur bei lauter erfolgreichen Schritten 0.
+
+```sh
+# Immer mit Kopien arbeiten, nie mit Originalen:
+mkdir -p /tmp/tagtest && cp "Fisher - Losing It.mp3" "Fisher - Losing It.flac" /tmp/tagtest/
+swift run tagger-cli tag --undo /tmp/tagtest/*
+```
+
+Der Dateiname ("Artist - Titel") dient als Suchanfrage, wenn die Datei noch keine Tags hat. Discogs und Spotify
+werden nur genutzt, wenn `DISCOGS_TOKEN` bzw. `SPOTIFY_CLIENT_ID` und `SPOTIFY_SECRET` gesetzt sind.
 
 ## Zugangsdaten (optional)
 
