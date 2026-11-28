@@ -29,6 +29,9 @@ struct FileRow: Identifiable, Sendable {
     var original: TrackTags?
     /// Short hint shown next to the status (e.g. "kein Cover gefunden"); cleared by the next action.
     var note: String?
+    /// Fields the review pane lists for this row: every field that was pending at some point since the
+    /// proposal, so a row does not vanish while its value is typed back to the original.
+    var reviewFields: Set<TagField> = []
     /// The status before cover tools turned the row into `.edited`, restored when those edits are undone.
     var statusBeforeEdit: RowStatus?
 
@@ -54,7 +57,8 @@ struct FileRow: Identifiable, Sendable {
 
     /// Derives the status from the pending change after it was created or edited.
     mutating func refreshStatusFromPending() {
-        guard let p = pending else { return }
+        guard let p = pending else { reviewFields = []; return }
+        reviewFields.formUnion(p.fields)
         let n = p.fields.count
         if let platform = p.platform {
             status = n > 0 ? .proposed(platform, changes: n) : .noChanges(platform)
@@ -62,10 +66,14 @@ struct FileRow: Identifiable, Sendable {
             if case .edited = status {} else { statusBeforeEdit = status }
             status = .edited(changes: n)
         } else {
-            // Cover-tool edits taken back completely: nothing is pending any more.
-            pending = nil
+            // Cover-tool edits unticked or taken back: the row shows its earlier status again.
             if case .edited = status { status = statusBeforeEdit ?? .waiting }
-            statusBeforeEdit = nil
+            if p.values == p.original {
+                // Taken back completely: there is nothing left to tick again.
+                pending = nil
+                reviewFields = []
+                statusBeforeEdit = nil
+            }
         }
     }
 }

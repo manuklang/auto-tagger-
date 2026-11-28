@@ -49,7 +49,7 @@ struct OptionsInspector: View {
             }
         }
         .formStyle(.grouped)
-        .disabled(library.isRunning)
+        .disabled(library.isBusy)
     }
 
     private func fieldBinding(_ field: TagField) -> Binding<Bool> {

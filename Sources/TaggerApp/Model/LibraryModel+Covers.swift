@@ -29,6 +29,14 @@ extension LibraryModel {
         run(files: files, options: options, credentials: settings.credentials, kind: .cover)
     }
 
+    /// Reads a row's tags and front cover (off the main actor) if they were not read yet, e.g. to show the
+    /// current cover in the review pane.
+    func loadOriginal(_ id: URL) async {
+        guard let row = row(id), row.original == nil, row.pending == nil else { return }
+        guard let tags = await Self.readFromDisk(id) else { return }
+        mutateRow(id) { if $0.original == nil, $0.pending == nil { $0.setOriginal(tags) } }
+    }
+
     /// Engine result of a cover run with `.proposed` status.
     func applyCover(_ event: TaggingEvent, original: TrackTags?) {
         mutateRow(event.file) { row in

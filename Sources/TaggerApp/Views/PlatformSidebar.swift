@@ -17,7 +17,7 @@ struct PlatformSidebar: View {
                 .onMove { from, to in settings.platformOrder.move(fromOffsets: from, toOffset: to) }
             }
         }
-        .disabled(library.isRunning)
+        .disabled(library.isBusy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Text("Reihenfolge = Priorität. Die erste Plattform mit einem sicheren Treffer gewinnt.")
                 .font(.caption)

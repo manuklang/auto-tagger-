@@ -45,6 +45,7 @@ extension LibraryModel {
                     case .saved, .verifyFailed:
                         // Written: what is on disk now is the new original; nothing is pending any more.
                         row.pending = nil
+                        row.reviewFields = []
                         row.statusBeforeEdit = nil
                         if let tags = reloaded[result.file] { row.setOriginal(tags) } else { row.original = nil }
                         if case let .verifyFailed(fields) = result.status {
@@ -92,6 +93,7 @@ extension LibraryModel {
                     }
                     row.setOriginal(tags)
                     if let old = restored[result.file] {
+                        row.reviewFields = []
                         row.pending = Self.restore(old, onto: tags, keeping: row.pending)
                         row.statusBeforeEdit = nil
                         row.refreshStatusFromPending()
