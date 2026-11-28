@@ -8,13 +8,17 @@ extension LibraryModel {
     func setCover(imageData: Data, for ids: Set<URL>) throws {
         guard !isBusy, !ids.isEmpty else { return }
         let cover = try PendingChange.cover(from: imageData)
-        editCovers(ids) { $0.setCover(cover) }
+        editCovers(ids) { $0.setCover(cover); return nil }
     }
 
     /// Proposes "no cover" (the front cover is deleted on save) for every given row.
     func removeCover(for ids: Set<URL>) {
         guard !isBusy, !ids.isEmpty else { return }
-        editCovers(ids) { $0.setCover(nil) }
+        editCovers(ids) { p in
+            guard p.values.cover != nil else { return "kein Front-Cover vorhanden" }
+            p.setCover(nil)
+            return nil
+        }
     }
 
     /// Runs the engine for the cover only, without the size rule, and merges each hit into the row's
@@ -42,7 +46,7 @@ extension LibraryModel {
         mutateRow(event.file) { row in
             guard let proposal = event.proposal, proposal.fields.contains(.cover),
                   let tags = original ?? row.original else {
-                restoreAfterCoverMiss(&row)
+                restoreAfterCoverMiss(&row, alreadyCurrent: event.coverAlreadyCurrent)
                 counts.notFound += 1
                 return
             }
@@ -59,14 +63,14 @@ extension LibraryModel {
     }
 
     /// No cover for this row: it keeps its status and shows a short hint.
-    func restoreAfterCoverMiss(_ row: inout FileRow) {
+    func restoreAfterCoverMiss(_ row: inout FileRow, alreadyCurrent: Bool = false) {
         if let before = statusBeforeRun[row.id] { row.status = before }
-        row.note = "kein Cover gefunden"
+        row.note = alreadyCurrent ? "Cover ist schon aktuell" : "kein Cover gefunden"
     }
 
     /// Applies `edit` to each row's pending change, creating an empty one first where needed. Rows whose
     /// tags were not read yet are read off the main actor first.
-    private func editCovers(_ ids: Set<URL>, _ edit: @escaping (inout PendingChange) -> Void) {
+    private func editCovers(_ ids: Set<URL>, _ edit: @escaping (inout PendingChange) -> String?) {
         clearNotes()
         let missing = rows.filter { ids.contains($0.id) && $0.original == nil && $0.pending == nil }.map(\.id)
         guard !missing.isEmpty else {
@@ -84,14 +88,19 @@ extension LibraryModel {
         }
     }
 
-    private func applyCoverEdit(_ ids: Set<URL>, _ edit: (inout PendingChange) -> Void) {
+    /// `edit` returns a note instead of changing anything when the tool does not apply to the row.
+    private func applyCoverEdit(_ ids: Set<URL>, _ edit: (inout PendingChange) -> String?) {
+        defer { if rows.contains(where: { ids.contains($0.id) && $0.note != nil }) { scheduleNoteClearing() } }
         for id in ids {
             mutateRow(id) { row in
                 guard var p = row.pending ?? row.original.map(PendingChange.init(original:)) else {
                     row.note = "Datei nicht lesbar"
                     return
                 }
-                edit(&p)
+                if let note = edit(&p) {
+                    row.note = note
+                    return
+                }
                 row.notePendingStart()
                 row.pending = p
                 row.refreshStatusFromPending()

@@ -96,6 +96,12 @@ extension LibraryModel {
         counts.found += 1
         mutateRow(event.file) { row in
             guard let proposal = event.proposal else {
+                if row.hasPending {
+                    // A match without news must not drop what the user has pending (typed values, cover).
+                    row.note = "keine weitere Änderung gefunden"
+                    row.refreshStatusFromPending()
+                    return
+                }
                 row.pending = nil
                 row.reviewFields = []
                 row.statusBeforePending = nil
@@ -108,8 +114,15 @@ extension LibraryModel {
             }
             row.setOriginal(original)
             row.notePendingStart(before: statusBeforeRun[row.id])
-            row.reviewFields = []
-            row.pending = PendingChange(original: original, proposal: proposal)
+            if !row.hasPending { row.reviewFields = [] }
+            var pending = PendingChange(original: original, proposal: proposal)
+            if let old = row.pending, !old.isEmpty {
+                // Keep the user's own edits (cover tools, typed values) for fields the proposal does not cover;
+                // the proposal wins for the fields it does cover.
+                pending = Self.restore(old, onto: original, keeping: pending)
+                pending.platform = proposal.platform
+            }
+            row.pending = pending
             row.refreshStatusFromPending()
         }
     }

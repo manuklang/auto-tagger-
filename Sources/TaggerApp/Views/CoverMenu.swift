@@ -31,7 +31,7 @@ struct CoverMenuItems: View {
     /// Open panel for one image; it becomes the proposed cover of every target row.
     static func chooseImage(for targets: Set<URL>, library: LibraryModel) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.jpeg, .png]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.message = targets.count == 1

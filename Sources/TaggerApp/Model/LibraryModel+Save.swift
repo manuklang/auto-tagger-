@@ -96,7 +96,13 @@ extension LibraryModel {
         Task {
             let results = await writer.undoLast()
             let reloaded = await Self.reload(results)
-            lastSaved = [:]
+            // Files whose restore failed stay undoable (the writer kept their snapshots); the rest is done.
+            lastSaved = restored.filter { entry in
+                results.contains { r in
+                    if r.file == entry.key, case .failed = r.status { return true }
+                    return false
+                }
+            }
             var summary = WriteSummary(isUndo: true)
             for result in results {
                 switch result.status {
@@ -146,7 +152,7 @@ extension LibraryModel {
 
     /// The saved pending change, re-based on what the file holds after undo; edits made to the row since
     /// the save (e.g. a cover tool) are laid on top.
-    private static func restore(_ old: PendingChange, onto tags: TrackTags, keeping current: PendingChange?) -> PendingChange {
+    static func restore(_ old: PendingChange, onto tags: TrackTags, keeping current: PendingChange?) -> PendingChange {
         var p = rebase(old, onto: tags)
         if let current {
             if p.platform == nil { p.platform = current.platform }
