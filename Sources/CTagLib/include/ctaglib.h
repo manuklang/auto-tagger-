@@ -21,6 +21,13 @@ char *ctl_get(ctl_handle *handle, const char *key);
 /// Sets a property; a NULL value removes it. Other properties are left untouched.
 void ctl_set(ctl_handle *handle, const char *key, const char *value);
 
+/// Returns every value of a property as a malloc'd array of malloc'd UTF-8 strings, or NULL (count 0) if absent.
+/// The caller must free() each string and then the array.
+char **ctl_get_list(ctl_handle *handle, const char *key, size_t *count);
+
+/// Replaces all values of a property with the given list; count == 0 removes it. Other properties are untouched.
+void ctl_set_list(ctl_handle *handle, const char *key, const char *const *values, size_t count);
+
 /// Returns the front-cover picture if present, else the first embedded picture, as a malloc'd buffer (caller frees), or NULL.
 unsigned char *ctl_get_cover(ctl_handle *handle, size_t *len);
 

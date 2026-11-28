@@ -66,6 +66,44 @@ void ctl_set(ctl_handle *handle, const char *key, const char *value) {
     handle->ref.file()->setProperties(props);
 }
 
+char **ctl_get_list(ctl_handle *handle, const char *key, size_t *count) {
+    if (count) *count = 0;
+    if (!handle || !key) return nullptr;
+    TagLib::PropertyMap props = handle->ref.file()->properties();
+    auto it = props.find(TagLib::String(key, TagLib::String::UTF8));
+    if (it == props.end() || it->second.isEmpty()) return nullptr;
+    size_t n = it->second.size();
+    char **out = static_cast<char **>(std::calloc(n, sizeof(char *)));
+    if (!out) return nullptr;
+    size_t i = 0;
+    for (const auto &value : it->second) {
+        out[i] = dup_string(value);
+        if (!out[i]) {
+            for (size_t j = 0; j < i; j++) std::free(out[j]);
+            std::free(out);
+            return nullptr;
+        }
+        i++;
+    }
+    if (count) *count = n;
+    return out;
+}
+
+void ctl_set_list(ctl_handle *handle, const char *key, const char *const *values, size_t count) {
+    if (!handle || !key) return;
+    TagLib::String k(key, TagLib::String::UTF8);
+    TagLib::PropertyMap props = handle->ref.file()->properties();
+    props.erase(k);
+    if (values && count > 0) {
+        TagLib::StringList list;
+        for (size_t i = 0; i < count; i++) {
+            if (values[i]) list.append(TagLib::String(values[i], TagLib::String::UTF8));
+        }
+        if (!list.isEmpty()) props.insert(k, list);
+    }
+    handle->ref.file()->setProperties(props);
+}
+
 static const TagLib::String kFrontCover("Front Cover");
 
 static bool is_mp4(ctl_handle *handle) {

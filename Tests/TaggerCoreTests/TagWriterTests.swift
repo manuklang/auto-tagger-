@@ -243,11 +243,48 @@ private let fullTags = TrackTags(
         #expect(back.title == "Old" && back.genre == nil)
     }
 
-    /// M4A stores BPM as an integer atom: a fractional BPM cannot round-trip and must not pass as saved.
-    @Test func fractionalBPMOnM4AFailsVerification() async throws {
+    /// M4A stores BPM as an integer atom: TagWriter rounds half up before writing to MP4 files.
+    @Test(arguments: [("124.5", "125"), ("124.4", "124"), ("124.00", "124"), ("123.97", "124")])
+    func bpmIsRoundedForMP4(written: String, expected: String) async throws {
         let url = try copyFixture("silence.m4a")
+        let change = FileChange(file: url, values: TrackTags(bpm: written), fields: [.bpm])
+        #expect(await TagWriter().save([change]) == [SaveResult(file: url, status: .saved)])
+        #expect(try read(url).bpm == expected)
+    }
+
+    @Test(arguments: ["silence.flac", "silence.mp3", "silence.wav", "silence.aiff"])
+    func bpmKeptAsIsOutsideMP4(name: String) async throws {
+        let url = try copyFixture(name)
         let change = FileChange(file: url, values: TrackTags(bpm: "124.5"), fields: [.bpm])
-        #expect(await TagWriter().save([change]) == [SaveResult(file: url, status: .verifyFailed([.bpm]))])
+        #expect(await TagWriter().save([change]) == [SaveResult(file: url, status: .saved)])
+        #expect(try read(url).bpm == "124.5")
+    }
+
+    @Test(arguments: formats)
+    func undoRestoresMultiValuedFields(name: String) async throws {
+        let url = try copyFixture(name)
+        try AudioFile(url: url).write(lists: [.artist: ["A", "B"], .genre: ["House"]], cover: nil, fields: [.artist, .genre])
+        let writer = TagWriter()
+        let change = FileChange(file: url, values: TrackTags(title: "T", artist: "C", genre: "Techno"),
+                                fields: [.title, .artist, .genre])
+        #expect(await writer.save([change]) == [SaveResult(file: url, status: .saved)])
+        #expect(try AudioFile(url: url).readValues(.artist) == ["C"])   // save is single-value by design
+        #expect(await writer.undoLast() == [SaveResult(file: url, status: .saved)])
+        let file = try AudioFile(url: url)
+        #expect(try file.readValues(.artist) == ["A", "B"], "\(name)")
+        #expect(try file.readValues(.genre) == ["House"])
+        #expect(try file.readValues(.title) == [])
+    }
+
+    @Test func undoVerifyComparesWholeLists() async throws {
+        let url = try copyFixture("silence.flac")
+        try AudioFile(url: url).write(lists: [.artist: ["A", "B"]], cover: nil, fields: [.artist])
+        let writer = TagWriter(readValues: { url, field in
+            let values = try AudioFile(url: url).readValues(field)
+            return field == .artist && values.count > 1 ? Array(values.prefix(1)) : values
+        })
+        _ = await writer.save([FileChange(file: url, values: TrackTags(artist: "C"), fields: [.artist])])
+        #expect(await writer.undoLast() == [SaveResult(file: url, status: .verifyFailed([.artist]))])
     }
 
     @Test(arguments: formats)

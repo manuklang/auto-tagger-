@@ -53,6 +53,21 @@ public struct AudioFile {
         return Data(bytes: ptr, count: len)
     }
 
+    /// Every value of a text field in file order (`readTags` only returns the first); [] if the field is empty.
+    public func readValues(_ field: TagField) throws -> [String] {
+        guard let key = field.propertyKey else { return [] }
+        let h = try open()
+        defer { ctl_close(h) }
+        var count = 0
+        guard let list = ctl_get_list(h, key, &count) else { return [] }
+        defer { free(list) }
+        return (0..<count).compactMap { i in
+            guard let ptr = list[i] else { return nil }
+            defer { free(ptr) }
+            return String(cString: ptr)
+        }
+    }
+
     public func coverPixelSize() -> Int? {
         guard let h = try? open() else { return nil }
         defer { ctl_close(h) }
@@ -68,6 +83,27 @@ public struct AudioFile {
     /// Atomic: tags are written to a temp copy next to the original, which then replaces it.
     /// On any failure the original is untouched and the temp file is removed.
     public func write(_ tags: TrackTags, fields: Set<TagField>) throws {
+        try atomicWrite { try Self.writeInPlace($0, tags, fields) }
+    }
+
+    /// Like `write(_:fields:)`, but each text field gets its full value list ([] or missing removes it).
+    /// Only for `TagWriter`'s undo, which must restore multi-valued fields exactly.
+    func write(lists: [TagField: [String]], cover: Data?, fields: Set<TagField>) throws {
+        try atomicWrite { file in
+            let h = try file.open()
+            defer { ctl_close(h) }
+            for field in TagField.allCases where fields.contains(field) {
+                if let key = field.propertyKey {
+                    Self.setList(h, key, lists[field] ?? [])
+                } else if field == .cover {
+                    Self.setCover(h, cover)
+                }
+            }
+            guard ctl_save(h) else { throw AudioFileError.cannotSave(file.url) }
+        }
+    }
+
+    private func atomicWrite(_ body: (AudioFile) throws -> Void) throws {
         let fm = FileManager.default
         // Replace the real target so a symlink stays a symlink.
         let target = url.resolvingSymlinksInPath()
@@ -79,7 +115,7 @@ public struct AudioFile {
         do {
             let attrs = try fm.attributesOfItem(atPath: target.path)
             try fm.copyItem(at: target, to: temp)
-            try Self.writeInPlace(AudioFile(url: temp), tags, fields)
+            try body(AudioFile(url: temp))
             _ = try fm.replaceItemAt(target, withItemAt: temp)
             var restore: [FileAttributeKey: Any] = [:]
             if let p = attrs[.posixPermissions] { restore[.posixPermissions] = p }
@@ -97,17 +133,28 @@ public struct AudioFile {
             if let key = field.propertyKey, let path = field.keyPath {
                 ctl_set(h, key, tags[keyPath: path])
             } else if field == .cover {
-                if let data = tags.cover {
-                    let mime = mimeType(for: data)
-                    data.withUnsafeBytes { buf in
-                        ctl_set_cover(h, buf.bindMemory(to: UInt8.self).baseAddress, data.count, mime)
-                    }
-                } else {
-                    ctl_set_cover(h, nil, 0, nil)
-                }
+                setCover(h, tags.cover)
             }
         }
         guard ctl_save(h) else { throw AudioFileError.cannotSave(file.url) }
+    }
+
+    /// Replaces (or with nil removes) only the front cover. The MIME type is derived from the bytes and the
+    /// picture description is always "", so undo restores the cover bytes exactly but not the old description.
+    private static func setCover(_ h: OpaquePointer, _ data: Data?) {
+        guard let data else { ctl_set_cover(h, nil, 0, nil); return }
+        let mime = mimeType(for: data)
+        data.withUnsafeBytes { buf in
+            ctl_set_cover(h, buf.bindMemory(to: UInt8.self).baseAddress, data.count, mime)
+        }
+    }
+
+    private static func setList(_ h: OpaquePointer, _ key: String, _ values: [String]) {
+        let cStrings = values.map { strdup($0) }
+        defer { cStrings.forEach { free($0) } }
+        cStrings.map { UnsafePointer($0) }.withUnsafeBufferPointer { buf in
+            ctl_set_list(h, key, buf.baseAddress, buf.count)
+        }
     }
 
     private static func cover(of h: OpaquePointer) -> Data? {

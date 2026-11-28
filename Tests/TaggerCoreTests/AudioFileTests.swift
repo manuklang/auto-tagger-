@@ -168,6 +168,21 @@ private func tempCopy(of name: String) throws -> URL {
     }
 
     @Test(arguments: fixtureNames())
+    func listValuesRoundTrip(name: String) throws {
+        let url = try tempCopy(of: name)
+        try AudioFile(url: url).write(lists: [.artist: ["A", "B"], .genre: ["House"], .title: []], cover: nil,
+                                      fields: [.artist, .genre, .title])
+        let file = try AudioFile(url: url)
+        #expect(try file.readValues(.artist) == ["A", "B"], "\(name)")
+        #expect(try file.readValues(.genre) == ["House"])
+        #expect(try file.readValues(.title) == [])
+        #expect(try file.readTags().artist == "A")   // single-value API: first value
+        try AudioFile(url: url).write(lists: [.artist: []], cover: nil, fields: [.artist])
+        #expect(try AudioFile(url: url).readValues(.artist) == [])
+        #expect(try AudioFile(url: url).readValues(.genre) == ["House"])
+    }
+
+    @Test(arguments: fixtureNames())
     func untouchedFieldsSurvive(name: String) throws {
         let url = try tempCopy(of: name)
         try AudioFile(url: url).write(TrackTags(title: "Old", album: "Keep"), fields: [.title, .album])
