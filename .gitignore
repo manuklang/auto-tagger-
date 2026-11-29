@@ -4,3 +4,9 @@ build/
 .DS_Store
 *.xcodeproj/
 .swiftpm/
+*.app/
+DerivedData/
+.env
+.env.*
+*.pem
+*.p12
