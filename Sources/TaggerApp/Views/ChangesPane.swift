@@ -44,7 +44,7 @@ private struct RowChanges: View {
                                  setIncluded: { on in
                                      library.editPending(row.id) { on ? $0.include(field) : $0.exclude(field) }
                                  },
-                                 setText: { text in library.editPending(row.id) { $0.setText(field, text) } })
+                                 setText: { text in library.editText(row.id, field, text) })
                     }
                 }
             }

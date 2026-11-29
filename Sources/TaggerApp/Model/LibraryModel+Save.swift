@@ -22,6 +22,7 @@ struct SavedPending {
     var pending: PendingChange
     var reviewFields: Set<TagField>
     var statusBeforePending: RowStatus?
+    var userEdited: Set<TagField>
 }
 
 extension LibraryModel {
@@ -39,7 +40,7 @@ extension LibraryModel {
         guard !targets.isEmpty else { return }
         let pendings = Dictionary(uniqueKeysWithValues: targets.map {
             ($0.id, SavedPending(pending: $0.pending!, reviewFields: $0.reviewFields,
-                                 statusBeforePending: $0.statusBeforePending))
+                                 statusBeforePending: $0.statusBeforePending, userEdited: $0.userEdited))
         })
         let changes = targets.map { $0.pending!.fileChange(for: $0.id) }
 
@@ -62,6 +63,7 @@ extension LibraryModel {
                         // Written and verified: what is on disk now is the new original; nothing is pending.
                         row.pending = nil
                         row.reviewFields = []
+                        row.userEdited = []
                         row.statusBeforePending = nil
                         if let tags = reloaded[result.file] { row.setOriginal(tags) } else { row.original = nil }
                         row.status = .saved
@@ -71,6 +73,8 @@ extension LibraryModel {
                         if let tags = reloaded[result.file], let saved = pendings[result.file] {
                             row.setOriginal(tags)
                             row.pending = Self.rebase(saved.pending, onto: tags)
+                            // Only the fields still pending stay the user's own.
+                            row.userEdited = saved.userEdited.intersection(row.pending?.fields ?? [])
                         } else {
                             row.original = nil
                         }
@@ -126,6 +130,7 @@ extension LibraryModel {
                         row.reviewFields = saved.reviewFields.union(row.reviewFields)
                         row.pending = Self.restore(saved.pending, onto: tags, keeping: row.pending)
                         row.statusBeforePending = saved.statusBeforePending
+                        row.userEdited = saved.userEdited.union(row.userEdited)
                         row.refreshStatusFromPending()
                     } else {
                         row.status = .waiting

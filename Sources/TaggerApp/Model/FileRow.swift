@@ -35,6 +35,9 @@ struct FileRow: Identifiable, Sendable {
     /// The status the row had before its pending change existed; "Änderungen verwerfen" (or unticking every
     /// cover-tool edit) shows it again.
     var statusBeforePending: RowStatus?
+    /// Fields the user changed by hand (typed values, cover tools). Only these survive a re-tag; platform
+    /// values (proposals, "Cover neu von Plattform holen") are not listed.
+    var userEdited: Set<TagField> = []
 
     /// Reads artist and title only (off the main actor; covers are loaded on demand to keep memory low).
     init(url: URL) {
@@ -66,6 +69,7 @@ struct FileRow: Identifiable, Sendable {
         guard pending != nil else { return }
         pending = nil
         reviewFields = []
+        userEdited = []
         status = statusBeforePending ?? .waiting
         statusBeforePending = nil
     }

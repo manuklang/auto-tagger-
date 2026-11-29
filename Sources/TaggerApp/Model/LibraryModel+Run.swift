@@ -96,14 +96,20 @@ extension LibraryModel {
         counts.found += 1
         mutateRow(event.file) { row in
             guard let proposal = event.proposal else {
-                if row.hasPending {
-                    // A match without news must not drop what the user has pending (typed values, cover).
+                // A match without news: of an existing change only the user's own edits remain.
+                if let old = row.pending,
+                   let kept = PendingChange.rebuild(old: old, userEdited: row.userEdited,
+                                                    original: original ?? old.original, proposal: nil) {
+                    row.pending = kept
+                    row.userEdited.formIntersection(kept.fields)
+                    row.reviewFields = []
                     row.note = "keine weitere Änderung gefunden"
                     row.refreshStatusFromPending()
                     return
                 }
                 row.pending = nil
                 row.reviewFields = []
+                row.userEdited = []
                 row.statusBeforePending = nil
                 row.status = .noChanges(platform)
                 return
@@ -114,15 +120,12 @@ extension LibraryModel {
             }
             row.setOriginal(original)
             row.notePendingStart(before: statusBeforeRun[row.id])
-            if !row.hasPending { row.reviewFields = [] }
-            var pending = PendingChange(original: original, proposal: proposal)
-            if let old = row.pending, !old.isEmpty {
-                // Keep the user's own edits (cover tools, typed values) for fields the proposal does not cover;
-                // the proposal wins for the fields it does cover.
-                pending = Self.restore(old, onto: original, keeping: pending)
-                pending.platform = proposal.platform
-            }
-            row.pending = pending
+            // The new proposal replaces the old change; only what the user edited by hand is laid back on top.
+            let kept = row.userEdited.intersection(row.pending?.fields ?? [])
+            row.pending = PendingChange.rebuild(old: row.pending, userEdited: row.userEdited, original: original,
+                                                proposal: proposal)
+            row.userEdited = kept.intersection(row.pending?.fields ?? [])
+            row.reviewFields = []
             row.refreshStatusFromPending()
         }
     }

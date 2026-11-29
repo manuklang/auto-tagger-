@@ -15,7 +15,8 @@ extension LibraryModel {
     func removeCover(for ids: Set<URL>) {
         guard !isBusy, !ids.isEmpty else { return }
         editCovers(ids) { p in
-            guard p.values.cover != nil else { return "kein Front-Cover vorhanden" }
+            let effective = p.fields.contains(.cover) ? p.values.cover : p.original.cover
+            guard effective != nil else { return "kein Front-Cover vorhanden" }
             p.setCover(nil)
             return nil
         }
@@ -57,6 +58,7 @@ extension LibraryModel {
             var p = row.pending ?? PendingChange(original: tags)
             if row.pending == nil { p.platform = proposal.platform }
             p.setCover(proposal.found.cover)
+            row.userEdited.remove(.cover) // a fetched cover is a platform value
             row.pending = p
             row.refreshStatusFromPending()
         }
@@ -103,6 +105,7 @@ extension LibraryModel {
                 }
                 row.notePendingStart()
                 row.pending = p
+                row.userEdited.insert(.cover)
                 row.refreshStatusFromPending()
             }
         }

@@ -106,6 +106,18 @@ final class LibraryModel {
         }
     }
 
+    /// A text value typed in the review pane: the field counts as the user's own from now on.
+    func editText(_ id: URL, _ field: TagField, _ text: String) {
+        guard !isBusy else { return }
+        mutateRow(id) { row in
+            guard var p = row.pending else { return }
+            p.setText(field, text)
+            row.pending = p
+            row.userEdited.insert(field)
+            row.refreshStatusFromPending()
+        }
+    }
+
     func hideProgress() {
         writeSummary = nil
         withAnimation(.smooth) { showsProgress = false }
