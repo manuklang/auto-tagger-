@@ -32,12 +32,23 @@ private func proposal(_ found: TrackTags, _ fields: Set<TagField>, _ platform: P
         #expect(out?.fields == [.title, .bpm])
     }
 
+    @Test func untickedUserEditIsDroppedAndNewValueIncluded() {
+        var old = PendingChange(original: original)
+        old.setText(.title, "Typed")
+        old.exclude(.title)
+        let b = proposal(TrackTags(title: "B1"), [.title], .juno)
+        let out = PendingChange.rebuild(old: old, userEdited: [.title], original: original, proposal: b)
+        #expect(out?.values.title == "B1")
+        #expect(out?.fields == [.title])
+    }
+
     @Test func userCoverSurvives() {
         var old = PendingChange(original: original)
         old.setCover(Data([1, 2, 3]))
         let b = proposal(TrackTags(title: "B1", cover: Data([9])), [.title, .cover], .juno)
         let out = PendingChange.rebuild(old: old, userEdited: [.cover], original: original, proposal: b)
         #expect(out?.values.cover == Data([1, 2, 3]))
+        #expect(out?.values.title == "B1")
         #expect(out?.fields == [.title, .cover])
     }
 

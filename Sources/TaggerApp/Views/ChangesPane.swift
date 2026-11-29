@@ -53,7 +53,7 @@ private struct RowChanges: View {
                 HStack {
                     Button("Bild wählen …") { CoverMenuItems.chooseImage(for: [row.id], library: library) }
                     Button("Entfernen") { library.removeCover(for: [row.id]) }
-                        .disabled((row.pending?.values ?? row.original)?.cover == nil)
+                        .disabled(effectiveCover == nil)
                 }
             }
         }
@@ -63,6 +63,12 @@ private struct RowChanges: View {
 
     private func textFields(_ p: PendingChange) -> [TagField] {
         TagField.allCases.filter { $0 != .cover && (row.reviewFields.contains($0) || p.fields.contains($0)) }
+    }
+
+    /// The cover a save would leave on the file: the pending value only while the cover is ticked.
+    private var effectiveCover: Data? {
+        guard let p = row.pending else { return row.original?.cover }
+        return p.fields.contains(.cover) ? p.values.cover : p.original.cover
     }
 
     @ViewBuilder

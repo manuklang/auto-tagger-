@@ -111,6 +111,8 @@ final class LibraryModel {
         guard !isBusy else { return }
         mutateRow(id) { row in
             guard var p = row.pending else { return }
+            // The TextField setter also fires without a change (commit, focus) and sends "" for nil.
+            guard !VerifyRules.equal(field, written: text, readBack: p.values[text: field]) else { return }
             p.setText(field, text)
             row.pending = p
             row.userEdited.insert(field)

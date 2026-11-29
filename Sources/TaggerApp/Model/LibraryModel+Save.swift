@@ -128,9 +128,12 @@ extension LibraryModel {
                     if let saved = restored[result.file] {
                         // Keep what the review pane listed then (unticked fields included) and since.
                         row.reviewFields = saved.reviewFields.union(row.reviewFields)
+                        let currentFields = row.pending?.fields ?? []
                         row.pending = Self.restore(saved.pending, onto: tags, keeping: row.pending)
                         row.statusBeforePending = saved.statusBeforePending
-                        row.userEdited = saved.userEdited.union(row.userEdited)
+                        // Edits made since the save win over the saved ones for the fields they cover.
+                        row.userEdited = saved.userEdited.subtracting(currentFields).union(row.userEdited)
+                            .intersection(row.pending?.fields ?? [])
                         row.refreshStatusFromPending()
                     } else {
                         row.status = .waiting

@@ -100,6 +100,7 @@ extension LibraryModel {
                 if let old = row.pending,
                    let kept = PendingChange.rebuild(old: old, userEdited: row.userEdited,
                                                     original: original ?? old.original, proposal: nil) {
+                    if let original { row.setOriginal(original) }
                     row.pending = kept
                     row.userEdited.formIntersection(kept.fields)
                     row.reviewFields = []
